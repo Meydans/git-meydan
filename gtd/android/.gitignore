@@ -1,0 +1,9 @@
+node_modules/
+.gradle/
+build/
+local.properties
+# The key that signs releases. Never commit it: this repository is public.
+keystore.properties
+*.jks
+*.keystore
+*.apk

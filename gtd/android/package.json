@@ -1,0 +1,9 @@
+{
+  "name": "gtd-android",
+  "private": true,
+  "description": "The Android app: the site's screens in a native shell (see Android app in ../README.md)",
+  "dependencies": {
+    "@capacitor/android": "9.2.1",
+    "@capacitor/core": "9.2.1"
+  }
+}

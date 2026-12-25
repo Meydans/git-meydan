@@ -9,6 +9,7 @@ import { LocalLink } from "@/components/local-link";
 import { clearOfflinePages, InstallButton } from "@/components/pwa";
 import { listIcons } from "@/components/icons";
 import { listLabels, lists, type ListKey } from "@/lib/lists";
+import { clearDevice } from "@/lib/local/android";
 import { shellNumbers } from "@/lib/local/lists";
 import { clear, useLocal } from "@/lib/local/store";
 
@@ -107,6 +108,7 @@ export function Sidebar({ financeDue }: { financeDue: boolean }) {
           <form action={logout} onSubmit={(e) => {
             if (queued.length > 0 && !confirm("יש שינויים שעוד לא נשלחו לשרת, והם יימחקו ביציאה. לצאת בכל זאת?")) return e.preventDefault();
             void clearOfflinePages();
+            void clearDevice();
             void clear();
           }}>
             <button className="nav-item">

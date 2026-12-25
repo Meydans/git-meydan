@@ -1,0 +1,48 @@
+apply plugin: 'com.android.application'
+
+def signing = new Properties()
+def signingFile = rootProject.file('keystore.properties')
+if (signingFile.exists()) signingFile.withInputStream { signing.load(it) }
+
+android {
+    namespace = 'app.gtd'
+    compileSdk = 37
+    defaultConfig {
+        applicationId 'app.gtd'
+        minSdkVersion 26
+        targetSdkVersion 36
+        versionCode 1
+        versionName '1.0'
+        // Another server: ./gradlew assembleDebug -Pserver=http://localhost:3000
+        buildConfigField 'String', 'SERVER', "\"${findProperty('server') ?: 'https://gtd-taupe.vercel.app'}\""
+    }
+    buildFeatures { buildConfig = true }
+    signingConfigs {
+        if (signingFile.exists()) release {
+            storeFile rootProject.file(signing.storeFile)
+            storePassword signing.password
+            keyAlias signing.keyAlias
+            keyPassword signing.password
+        }
+    }
+    buildTypes {
+        debug { applicationIdSuffix '.debug' }
+        release {
+            minifyEnabled true
+            shrinkResources true
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt')
+            if (signingFile.exists()) signingConfig signingConfigs.release
+        }
+    }
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_21
+        targetCompatibility JavaVersion.VERSION_21
+    }
+}
+
+dependencies {
+    implementation project(':capacitor-android')
+    implementation 'androidx.appcompat:appcompat:1.8.0'
+    implementation 'androidx.browser:browser:1.9.0'
+    implementation 'androidx.core:core:1.19.1'
+}

@@ -6,6 +6,7 @@ export const SESSION_COOKIE = "gtd_session";
 export const OAUTH_COOKIE = "gtd_oauth";
 export const SESSION_SECONDS = 7 * 24 * 60 * 60;
 export const OAUTH_SECONDS = 10 * 60;
+const APP_CODE_SECONDS = 2 * 60;
 
 function key() {
   const secret = process.env.SESSION_SECRET;
@@ -15,7 +16,9 @@ function key() {
   return new TextEncoder().encode(secret);
 }
 
-async function sign(kind: "session" | "oauth", claims: Record<string, string>, seconds: number) {
+type Kind = "session" | "oauth" | "app";
+
+async function sign(kind: Kind, claims: Record<string, string>, seconds: number) {
   return new SignJWT({ ...claims, kind })
     .setProtectedHeader({ alg: "HS256" })
     .setIssuedAt()
@@ -23,7 +26,7 @@ async function sign(kind: "session" | "oauth", claims: Record<string, string>, s
     .sign(key());
 }
 
-async function verify(kind: "session" | "oauth", token: string | undefined) {
+async function verify(kind: Kind, token: string | undefined) {
   if (!token) return null;
   try {
     const { payload } = await jwtVerify(token, key(), { algorithms: ["HS256"] });
@@ -42,14 +45,24 @@ export async function verifySessionToken(token: string | undefined): Promise<str
   return typeof email === "string" && isAllowed(email) ? email : null;
 }
 
-export const signOAuthState = (claims: { state: string; verifier: string; nonce: string; next?: string }) =>
+export const signOAuthState = (claims: { state: string; verifier: string; nonce: string; next?: string; app?: string }) =>
   sign("oauth", claims, OAUTH_SECONDS);
 
 export async function verifyOAuthState(token: string | undefined) {
   const payload = await verify("oauth", token);
   if (!payload) return null;
-  const { state, verifier, nonce, next } = payload;
+  const { state, verifier, nonce, next, app } = payload;
   return typeof state === "string" && typeof verifier === "string" && typeof nonce === "string"
-    ? { state, verifier, nonce, next: typeof next === "string" ? next : "/" }
+    ? { state, verifier, nonce, next: typeof next === "string" ? next : "/", app: typeof app === "string" ? app : undefined }
     : null;
+}
+
+// What the browser hands to the Android app after sign-in (see app/api/auth/app/route.ts).
+export const signAppCode = (claims: { email: string; challenge: string; next: string }) => sign("app", claims, APP_CODE_SECONDS);
+
+export async function verifyAppCode(token: string | undefined) {
+  const payload = await verify("app", token);
+  if (!payload) return null;
+  const { email, challenge, next } = payload;
+  return typeof email === "string" && isAllowed(email) && typeof challenge === "string" ? { email, challenge, next } : null;
 }

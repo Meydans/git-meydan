@@ -27,6 +27,7 @@ const publicFiles = new Set([
   "sw.js/route.ts", // service worker script: no user data
   "api/auth/google/route.ts", // starts Google sign-in
   "api/auth/callback/route.ts", // finishes Google sign-in
+  "api/auth/app/route.ts", // hands the session to the Android app, against a signed code
   "api/mcp/route.ts", // bearer / OAuth access token, checked in the route
   "oauth/register/route.ts", // OAuth protocol endpoints
   "oauth/token/route.ts",
