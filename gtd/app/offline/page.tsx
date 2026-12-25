@@ -1,6 +1,6 @@
 import { WifiOff } from "lucide-react";
 import { Capture } from "@/components/capture";
-import { PendingCaptures } from "@/components/pending-captures";
+import { SyncStatus } from "@/components/sync-status";
 
 // Precached by the service worker with its scripts, and shown whenever a page can't load
 // without a network. Capturing still works here: items queue on the device and sync later.
@@ -18,7 +18,7 @@ export default function OfflinePage() {
         </div>
       </header>
       <Capture status="inbox" placeholder="מה על הראש?" autoFocus />
-      <PendingCaptures />
+      <SyncStatus />
       {/* A full page load on purpose: it retries the network, which client-side navigation would not. */}
       {/* eslint-disable-next-line @next/next/no-html-link-for-pages */}
       <a href="/inbox" className="button retry">ניסיון חוזר לטעון את האפליקציה</a>

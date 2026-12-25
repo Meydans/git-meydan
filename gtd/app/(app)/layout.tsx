@@ -1,7 +1,7 @@
 import { OfflineStatus } from "@/components/offline-status";
-import { PendingCaptures } from "@/components/pending-captures";
 import { Sidebar } from "@/components/sidebar";
 import { TabBar } from "@/components/tab-bar";
+import { SyncStatus } from "@/components/sync-status";
 import { Celebrations } from "@/components/celebrate";
 import { financeConfigured } from "@/db/finance";
 import { lastSnapshotAt } from "@/lib/finance/store";
@@ -28,12 +28,14 @@ export default async function AppLayout({ children }: { children: React.ReactNod
   const [{ counts, overdue }, projects, reviewDue, done, financeDue] = await Promise.all([listCounts(today), allProjects(), reviewCount(), completionWeek(today), financeUpdateDue()]);
   const activeProjects = projects.filter((p) => p.status === "active").length;
 
+  const renderedAt = new Date().toISOString();
+
   return (
     <div className="shell">
       <Sidebar counts={counts} overdue={overdue} activeProjects={activeProjects} reviewDue={reviewDue} financeDue={financeDue} done={done} />
       <main className="content">
-        <OfflineStatus renderedAt={new Date().toISOString()} />
-        <PendingCaptures />
+        <OfflineStatus renderedAt={renderedAt} />
+        <SyncStatus stamp={renderedAt} />
         {children}
       </main>
       <TabBar reviewDue={reviewDue} />

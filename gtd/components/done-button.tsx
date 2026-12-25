@@ -3,15 +3,18 @@
 import { Check } from "lucide-react";
 import { completeTask, setTaskStatus } from "@/app/actions";
 import { celebrate, confettiAt } from "@/components/celebrate";
+import { completeLocally, editTask } from "@/lib/local/edits";
 
-type Props = { id: string; done: boolean; openSubtasks?: number; small?: boolean };
+type Props = { id: string; done: boolean; openSubtasks?: number; small?: boolean; local?: boolean };
 
 // Completing a parent also completes its open subtasks (a DB trigger does it), so ask first.
 // Completing pops a little confetti and a toast; reopening is quiet.
-export function DoneButton({ id, done, openSubtasks = 0, small }: Props) {
+// local: change the device's copy (the lists) instead of asking the server (other screens).
+export function DoneButton({ id, done, openSubtasks = 0, small, local }: Props) {
   return (
     <form
       action={async (formData) => {
+        if (local) return done ? editTask(id, { status: "next" }) : celebrate(completeLocally(id));
         if (done) return setTaskStatus(formData);
         const { projectCleared } = await completeTask(id);
         celebrate(projectCleared);

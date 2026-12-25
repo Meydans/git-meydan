@@ -4,7 +4,7 @@ import { and, asc, eq, isNull, ne } from "drizzle-orm";
 import { ArrowRight, CornerDownLeft, ListOrdered, ListTree, Lock, Plus, Shuffle, Trash2 } from "lucide-react";
 import { createSubtask, deleteTask, setSequential, updateTask } from "@/app/actions";
 import { DoneButton } from "@/components/done-button";
-import { MoveButtons } from "@/components/task-card";
+import { MoveButtons } from "@/components/move-buttons";
 import { CopyLink } from "@/components/copy-link";
 import { TaskDates } from "@/components/task-dates";
 import { contextIcons, listIcons } from "@/components/icons";

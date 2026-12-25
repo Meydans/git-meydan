@@ -6,9 +6,12 @@ import { useState } from "react";
 import { ClipboardCheck, FolderKanban, LogOut, Menu, Wallet, X } from "lucide-react";
 import { logout } from "@/app/actions";
 import { clearOfflinePages } from "@/components/offline-status";
+import { ListLink } from "@/components/list-link";
 import { InstallButton } from "@/components/pwa";
 import { listIcons } from "@/components/icons";
 import { listLabels, lists, type ListKey } from "@/lib/lists";
+import { shellNumbers } from "@/lib/local/lists";
+import { clear, useLocal } from "@/lib/local/store";
 
 type Props = {
   counts: Record<ListKey, number>;
@@ -22,7 +25,10 @@ type Props = {
 // Hidden lists (done) don't need a count badge; open lists do.
 const showCount = (list: ListKey) => list !== "done";
 
-export function Sidebar({ counts, overdue, activeProjects, reviewDue, financeDue, done }: Props) {
+export function Sidebar({ financeDue, ...fromServer }: Props) {
+  const { data, ready, queued } = useLocal();
+  // The server's numbers until the device's own copy is loaded.
+  const { counts, overdue, activeProjects, reviewDue, done } = ready ? shellNumbers(data) : fromServer;
   const pathname = usePathname();
   // Remember which page the drawer was opened on, so navigating closes it.
   const [openOn, setOpenOn] = useState<string | null>(null);
@@ -64,7 +70,7 @@ export function Sidebar({ counts, overdue, activeProjects, reviewDue, financeDue
             const Icon = listIcons[list];
             const active = pathname === `/${list}`;
             return (
-              <Link key={list} href={`/${list}`} className={`nav-item nav-${list}`} aria-current={active ? "page" : undefined}>
+              <ListLink key={list} href={`/${list}`} className={`nav-item nav-${list}`} aria-current={active ? "page" : undefined}>
                 <Icon size={20} />
                 <span>{listLabels[list]}</span>
                 {list === "scheduled" && overdue > 0 ? (
@@ -72,7 +78,7 @@ export function Sidebar({ counts, overdue, activeProjects, reviewDue, financeDue
                 ) : (
                   showCount(list) && counts[list] > 0 && <span className="badge">{counts[list]}</span>
                 )}
-              </Link>
+              </ListLink>
             );
           })}
           <div className="nav-sep" />
@@ -108,7 +114,11 @@ export function Sidebar({ counts, overdue, activeProjects, reviewDue, financeDue
 
         <div className="sidebar-foot">
           <InstallButton />
-          <form action={logout} onSubmit={() => void clearOfflinePages()}>
+          <form action={logout} onSubmit={(e) => {
+            if (queued.length > 0 && !confirm("יש שינויים שעוד לא נשלחו לשרת, והם יימחקו ביציאה. לצאת בכל זאת?")) return e.preventDefault();
+            void clearOfflinePages();
+            void clear();
+          }}>
             <button className="nav-item">
               <LogOut size={20} />
               <span>יציאה</span>

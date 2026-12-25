@@ -1,6 +1,6 @@
 "use client";
 
-import { usePathname, useRouter, useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CircleHelp, Search, X } from "lucide-react";
 import { contextIcons } from "@/components/icons";
@@ -15,8 +15,8 @@ type Props = {
 };
 
 // Filters live in the URL so a filtered list can be bookmarked and survives a refresh.
+// The list is drawn on the device, so changing the URL is all it takes: no trip to the server.
 export function FilterBar({ projects, contextCounts, withoutContext }: Props) {
-  const router = useRouter();
   const pathname = usePathname();
   const params = useSearchParams();
   const [q, setQ] = useState(params.get("q") ?? "");
@@ -25,7 +25,7 @@ export function FilterBar({ projects, contextCounts, withoutContext }: Props) {
     const next = new URLSearchParams(params);
     if (value) next.set(key, value);
     else next.delete(key);
-    router.replace(`${pathname}${next.size ? `?${next}` : ""}`, { scroll: false });
+    window.history.replaceState(null, "", `${pathname}${next.size ? `?${next}` : ""}`);
   };
 
   useEffect(() => {
@@ -72,7 +72,7 @@ export function FilterBar({ projects, contextCounts, withoutContext }: Props) {
           </select>
         )}
         {active && (
-          <button className="chip-toggle clear" onClick={() => { setQ(""); router.replace(pathname, { scroll: false }); }}>
+          <button className="chip-toggle clear" onClick={() => { setQ(""); window.history.replaceState(null, "", pathname); }}>
             <X size={14} />
             ניקוי
           </button>

@@ -1,19 +1,23 @@
 "use client";
 
+import { usePathname } from "next/navigation";
 import { useEffect, useState } from "react";
 import { CloudOff } from "lucide-react";
+import { isList } from "@/lib/lists";
 
 const WARM_EVERY_MS = 10 * 60 * 1000;
 
 // Shows when a page is an offline snapshot, and makes it read-only (except capture, which queues).
+// The lists aren't snapshots: they work from the device's copy (see SyncStatus).
 // While online, asks the service worker to refresh the saved lists now and then.
 export function OfflineStatus({ renderedAt }: { renderedAt: string }) {
   const [snapshot, setSnapshot] = useState(false);
+  const onList = isList(usePathname().slice(1));
 
   useEffect(() => {
     const fromCache = !!document.querySelector('meta[name="gtd-from-cache"]');
     const update = () => {
-      const offline = fromCache || !navigator.onLine;
+      const offline = !onList && (fromCache || !navigator.onLine);
       setSnapshot(offline);
       document.documentElement.toggleAttribute("data-offline", offline);
     };
@@ -36,7 +40,7 @@ export function OfflineStatus({ renderedAt }: { renderedAt: string }) {
       window.removeEventListener("online", update);
       window.removeEventListener("offline", update);
     };
-  }, []);
+  }, [onList]);
 
   if (!snapshot) return null;
   const time = new Intl.DateTimeFormat("he-IL", { timeZone: "Asia/Jerusalem", weekday: "short", hour: "2-digit", minute: "2-digit" }).format(new Date(renderedAt));
@@ -44,7 +48,7 @@ export function OfflineStatus({ renderedAt }: { renderedAt: string }) {
     <div className="snapshot" role="status">
       <CloudOff size={16} />
       <span>
-        תצוגה לא מקוונת, נכון ל{time}. אפשר ללכוד פריטים חדשים; עריכה תחזור כשהרשת תחזור.
+        תצוגה לא מקוונת, נכון ל{time}. הרשימות והאיסוף עובדים כרגיל; העריכה כאן תחזור כשהרשת תחזור.
       </span>
     </div>
   );

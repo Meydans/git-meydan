@@ -16,9 +16,12 @@ export function confettiAt(element: Element) {
   window.dispatchEvent(new CustomEvent(CONFETTI_EVENT, { detail: { x: r.left, y: r.top, w: r.width, h: r.height } }));
 }
 
-export function celebrate(projectCleared = false) {
-  const text = projectCleared ? "כל הפעולות הבאות הושלמו" : CHEERS[turn++ % CHEERS.length];
+export function toast(text: string) {
   window.dispatchEvent(new CustomEvent(TOAST_EVENT, { detail: text }));
+}
+
+export function celebrate(projectCleared = false) {
+  toast(projectCleared ? "כל הפעולות הבאות הושלמו" : CHEERS[turn++ % CHEERS.length]);
 }
 
 type Burst = { key: number; x: number; y: number; w: number; h: number };
