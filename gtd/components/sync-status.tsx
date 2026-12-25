@@ -5,6 +5,7 @@ import { useEffect } from "react";
 import { CloudOff, RefreshCw } from "lucide-react";
 import { toast } from "@/components/celebrate";
 import { clearOfflinePages, keepPages } from "@/components/pwa";
+import { clearDevice, receiveShared, updateDevice } from "@/lib/local/android";
 import { endRecoveredStalls } from "@/lib/local/edits";
 import { isLocalPath } from "@/lib/local/routes";
 import { start, sync, useLocal } from "@/lib/local/store";
@@ -22,7 +23,7 @@ export function SyncStatus() {
         const next = pathname === "/offline" ? "/" : pathname + search;
         // A full page load on purpose: it drops the screen drawn from the cache.
         // eslint-disable-next-line @next/next/no-location-assign-relative-destination
-        void clearOfflinePages().then(() => window.location.assign(`/login?next=${encodeURIComponent(next)}`));
+        void Promise.all([clearOfflinePages(), clearDevice()]).then(() => window.location.assign(`/login?next=${encodeURIComponent(next)}`));
       },
     });
   }, []);
@@ -32,8 +33,14 @@ export function SyncStatus() {
   }, [onScreen]);
 
   useEffect(() => {
-    if (ready) endRecoveredStalls();
+    if (!ready) return;
+    endRecoveredStalls();
+    updateDevice(data);
   }, [data, ready]);
+
+  useEffect(() => {
+    if (ready) receiveShared();
+  }, [ready]);
 
   if (state !== "offline" && !(state === "error" && queued.length > 0)) return null;
   // The offline screen says so itself; there it's only about what's waiting.

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">GTD</string>
+    <string name="share_label">תיבת האיסוף</string>
+    <string name="widget_label">הבאות</string>
+    <string name="widget_description">הפעולות הבאות, והוספה מהירה</string>
+    <string name="widget_empty">אין פעולות הבאות</string>
+    <string name="widget_signed_out">פתחו את האפליקציה והתחברו</string>
+    <string name="widget_add">הוספה לתיבת האיסוף</string>
+    <string name="reminder_channel">תזכורת בוקר</string>
+</resources>

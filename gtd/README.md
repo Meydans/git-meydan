@@ -15,6 +15,7 @@ It is a separate Vercel project whose Root Directory is `gtd/`.
 - [x] Local first 1: device sync
 - [x] Local first 2: lists, capture and completion from the device's own copy
 - [x] Local first 3: task editing, projects and the weekly review
+- [x] Local first 4: Android app
 - [x] Project reviews: review cadence, stalled projects, and a review queue
 
 ## Data model
@@ -223,6 +224,29 @@ Every GTD screen (the lists, tasks, projects and the weekly review) is drawn fro
 - `POST /api/capture`, the earlier capture queue's endpoint, stays for devices that haven't updated yet. Items left in that queue move to the new one.
 
 `scripts/local-e2e.mjs` checks all this in a phone-sized browser, offline included. Both scripts empty the task tables, so they refuse to run against anything but a local database.
+
+## Android app
+
+`android/` is an Android app, installed directly rather than from Play. It is a thin native shell (Capacitor) around the live site: the screens, the local copy and offline use are the site's own, so a deploy updates them without a new APK. What it adds:
+
+- **Widget ("הבאות"):** the Next list on the home screen. Tapping a task opens it, and "+" opens quick capture.
+- **Morning reminder:** one notification at about 08:00 with what's due, overdue or back on its list that day. Silent when there's nothing.
+- **Share to the inbox:** "GTD" in any app's share menu. Shared text becomes the title, and links go to the notes.
+
+How it fits together:
+
+- **Data:** the site hands the app a snapshot of the coming week whenever its data changes (`lib/local/snapshot.ts`, `lib/local/android.ts`). While the app is closed, the widget (every half hour) and the reminder fetch the same snapshot from `GET /api/device` with the app's session.
+- **Sign-in:** Google refuses sign-in inside a web view, so the app opens `/api/auth/google?app=<challenge>` in the browser. The callback returns to the app through `gtd-app://signed-in` with a two-minute code, and `/api/auth/app` trades it for the app's session. The code works only with the secret whose hash was the challenge.
+
+Building needs JDK 21 and the Android SDK (`ANDROID_HOME`):
+
+```bash
+cd android && npm install
+./gradlew assembleDebug -Pserver=http://localhost:3000   # installs next to the real app; adb reverse tcp:3000 tcp:3000
+./gradlew assembleRelease                                # app/build/outputs/apk/release/app-release.apk
+```
+
+Releases are signed with the key named in `android/keystore.properties` (`storeFile`, `keyAlias`, `password`), which is never committed. Android accepts an update only if it's signed with the same key and has a higher `versionCode` (`android/app/build.gradle`). Without the key, the app has to be uninstalled and installed again.
 
 ## API
 
