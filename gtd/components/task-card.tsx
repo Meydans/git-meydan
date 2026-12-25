@@ -1,32 +1,34 @@
+"use client";
+
 import Link from "next/link";
-import { ArrowDown, ArrowUp, CalendarClock, CalendarDays, Check, CornerDownLeft, ListTree, Lock } from "lucide-react";
-import { moveTask, setTaskContext, toggleChecklistItem } from "@/app/actions";
+import { CalendarClock, CalendarDays, Check, CornerDownLeft, ListTree, Lock } from "lucide-react";
 import { DoneButton } from "@/components/done-button";
 import { contextIcons } from "@/components/icons";
-import { taskContext, type Project, type Task } from "@/db/schema";
+import { taskContext } from "@/db/schema";
 import { contextLabels, dueTone, projectHue, relativeDue, relativeStart, taskStatusLabels } from "@/lib/labels";
-import { parseNotes } from "@/lib/notes";
+import { editTask } from "@/lib/local/edits";
+import type { LocalProject, LocalTask } from "@/lib/local/model";
+import { parseNotes, toggleLine } from "@/lib/notes";
 import { LinkedText } from "@/components/linked-text";
 import { blockedIds, readySubtasks } from "@/lib/sequence";
 
 type Props = {
-  task: Task;
-  project?: Project;
+  task: LocalTask;
+  project?: LocalProject;
   today: string;
   from: string;
   hideProject?: boolean;
-  subtasks?: Task[]; // children of this task, in manual order
+  subtasks?: LocalTask[]; // children of this task, in manual order
   blocked?: boolean; // held back by a sequential project or parent
   parentTitle?: string; // for subtasks shown on their own (date views)
   showStatus?: boolean; // project page: one list across statuses
-  movable?: boolean; // project page: manual order arrows
   pickContext?: boolean; // Next list: one-tap context for a task that has none
 };
 
 const MAX_NOTE_LINES = 6;
 
 // A task's notes: text lines, and "- [ ] item" lines as checkboxes that can be ticked in place.
-function Notes({ task, href }: { task: Task; href: string }) {
+function Notes({ task, href }: { task: LocalTask; href: string }) {
   const lines = task.notes ? parseNotes(task.notes).filter((l) => l.kind === "check" || l.text.trim()) : [];
   if (lines.length === 0) return null;
   const shown = lines.slice(0, MAX_NOTE_LINES);
@@ -34,14 +36,17 @@ function Notes({ task, href }: { task: Task; href: string }) {
     <div className="notes">
       {shown.map((line, i) =>
         line.kind === "check" ? (
-          <form key={i} action={toggleChecklistItem} className="check-line">
-            <input type="hidden" name="id" value={task.id} />
-            <input type="hidden" name="line" value={line.index} />
-            <button className={`mini-check${line.checked ? " is-checked" : ""}`} aria-label={line.checked ? "ביטול סימון" : "סימון"}>
+          <div key={i} className="check-line">
+            <button
+              type="button"
+              className={`mini-check${line.checked ? " is-checked" : ""}`}
+              aria-label={line.checked ? "ביטול סימון" : "סימון"}
+              onClick={() => editTask(task.id, { notes: toggleLine(task.notes!, line.index) })}
+            >
               <Check size={11} strokeWidth={3} />
             </button>
             <span className={line.checked ? "struck" : undefined}><LinkedText text={line.text} /></span>
-          </form>
+          </div>
         ) : (
           <p key={i}><LinkedText text={line.text} /></p>
         ),
@@ -51,7 +56,7 @@ function Notes({ task, href }: { task: Task; href: string }) {
   );
 }
 
-function ContextChip({ task }: { task: Task }) {
+function ContextChip({ task }: { task: LocalTask }) {
   if (!task.context) return null;
   const Icon = contextIcons[task.context];
   return (
@@ -59,22 +64,6 @@ function ContextChip({ task }: { task: Task }) {
       <Icon size={13} />
       {contextLabels[task.context]}
     </span>
-  );
-}
-
-export function MoveButtons({ id }: { id: string }) {
-  return (
-    <div className="move">
-      {(["up", "down"] as const).map((direction) => (
-        <form key={direction} action={moveTask}>
-          <input type="hidden" name="id" value={id} />
-          <input type="hidden" name="direction" value={direction} />
-          <button className="icon-button" aria-label={direction === "up" ? "הזזה למעלה" : "הזזה למטה"}>
-            {direction === "up" ? <ArrowUp size={16} /> : <ArrowDown size={16} />}
-          </button>
-        </form>
-      ))}
-    </div>
   );
 }
 
@@ -86,21 +75,17 @@ function ContextPicker({ id }: { id: string }) {
       {taskContext.enumValues.map((c) => {
         const Icon = contextIcons[c];
         return (
-          <form key={c} action={setTaskContext}>
-            <input type="hidden" name="id" value={id} />
-            <input type="hidden" name="context" value={c} />
-            <button className={`chip ctx ctx-${c.slice(1)}`} aria-label={`הקשר: ${contextLabels[c]}`}>
-              <Icon size={13} />
-              {contextLabels[c]}
-            </button>
-          </form>
+          <button key={c} type="button" className={`chip ctx ctx-${c.slice(1)}`} aria-label={`הקשר: ${contextLabels[c]}`} onClick={() => editTask(id, { context: c })}>
+            <Icon size={13} />
+            {contextLabels[c]}
+          </button>
         );
       })}
     </div>
   );
 }
 
-export function TaskCard({ task, project, today, from, hideProject, subtasks = [], blocked, parentTitle, showStatus, movable, pickContext }: Props) {
+export function TaskCard({ task, project, today, from, hideProject, subtasks = [], blocked, parentTitle, showStatus, pickContext }: Props) {
   const done = task.status === "done";
   const lines = task.notes ? parseNotes(task.notes).filter((l) => l.kind === "check" || l.text.trim()) : [];
   const checks = lines.filter((l) => l.kind === "check");
@@ -117,7 +102,7 @@ export function TaskCard({ task, project, today, from, hideProject, subtasks = [
 
   return (
     <li className={`card${done ? " card-done" : ""}${deferred ? " card-deferred" : ""}${blocked ? " card-blocked" : ""}`}>
-      <DoneButton id={task.id} done={done} openSubtasks={openSubtasks} />
+      <DoneButton local id={task.id} done={done} openSubtasks={openSubtasks} />
 
       <div className="card-body">
         {parentTitle && task.parentId && (
@@ -190,7 +175,7 @@ export function TaskCard({ task, project, today, from, hideProject, subtasks = [
               const subHref = `/tasks/${sub.id}?from=${encodeURIComponent(from)}`;
               return (
                 <li key={sub.id} className="ready-subtask">
-                  <DoneButton id={sub.id} done={false} />
+                  <DoneButton local id={sub.id} done={false} />
                   <div className="ready-body">
                     <div className="ready-head">
                       <Link href={subHref} className="ready-title">{sub.title}</Link>
@@ -217,7 +202,7 @@ export function TaskCard({ task, project, today, from, hideProject, subtasks = [
             <ul>
               {subtasks.map((sub) => (
                 <li key={sub.id} className={`subtask${sub.status === "done" ? " is-done" : ""}${subBlocked.has(sub.id) ? " is-blocked" : ""}`}>
-                  <DoneButton id={sub.id} done={sub.status === "done"} small />
+                  <DoneButton local id={sub.id} done={sub.status === "done"} small />
                   <Link href={`/tasks/${sub.id}?from=${encodeURIComponent(from)}`}>
                     {subBlocked.has(sub.id) && <Lock size={12} className="lock" aria-label="חסום" />}
                     {sub.title}
@@ -231,8 +216,6 @@ export function TaskCard({ task, project, today, from, hideProject, subtasks = [
           </details>
         )}
       </div>
-
-      {movable && !done && <MoveButtons id={task.id} />}
     </li>
   );
 }

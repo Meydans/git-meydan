@@ -1,25 +1,23 @@
 "use client";
 
-import { useRouter } from "next/navigation";
 import { useState } from "react";
 import { CalendarClock, Plus } from "lucide-react";
 import type { Task } from "@/db/schema";
 import { formatDate, todayInIsrael } from "@/lib/labels";
-import { capture } from "@/lib/offline-queue";
+import { addTask } from "@/lib/local/edits";
 import { parseQuickAdd } from "@/lib/quick-add";
 
 type Props = { status: Task["status"]; projectId?: string; placeholder: string; autoFocus?: boolean };
 
-// Captures go through the local queue, so they work the same with or without a network.
+// Captures go into the device's copy first, so they work the same with or without a network.
 // An optional start date defers the new item; it then waits in "Deferred" instead of this list.
 export function Capture({ status, projectId, placeholder, autoFocus }: Props) {
-  const router = useRouter();
   const [title, setTitle] = useState("");
   const [startDate, setStartDate] = useState("");
   const [showDate, setShowDate] = useState(false);
   const [note, setNote] = useState("");
 
-  async function submit(e: React.FormEvent) {
+  function submit(e: React.FormEvent) {
     e.preventDefault();
     const text = title.trim();
     if (!text) return;
@@ -29,8 +27,7 @@ export function Capture({ status, projectId, placeholder, autoFocus }: Props) {
     setStartDate("");
     setShowDate(false);
     setNote(deferredTo ? `נשמר ב"נדחה להמשך" עד ${formatDate(deferredTo)}` : "");
-    const item = { title: parsed.title, status, projectId, context: parsed.context ?? undefined, startDate: startDate || undefined };
-    if ((await capture(item)) > 0) router.refresh();
+    addTask({ title: parsed.title, status, projectId, context: parsed.context ?? undefined, startDate: startDate || undefined });
   }
 
   return (

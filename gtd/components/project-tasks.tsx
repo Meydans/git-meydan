@@ -2,7 +2,7 @@ import Link from "next/link";
 import { CalendarClock, CalendarDays, Lock } from "lucide-react";
 import { DoneButton } from "@/components/done-button";
 import { contextIcons } from "@/components/icons";
-import { MoveButtons } from "@/components/task-card";
+import { MoveButtons } from "@/components/move-buttons";
 import { FollowUpChips, waitingFor } from "@/components/triage";
 import type { Task } from "@/db/schema";
 import { contextLabels, dueTone, formatDate, relativeDue, relativeStart } from "@/lib/labels";

@@ -12,6 +12,8 @@ It is a separate Vercel project whose Root Directory is `gtd/`.
 - [x] Offline 1: installable app (PWA)
 - [x] Offline 2: offline capture queue
 - [x] Offline 3: offline reading of synced lists
+- [x] Local first 1: device sync
+- [x] Local first 2: lists, capture and completion from the device's own copy
 - [x] Project reviews: review cadence, stalled projects, and a review queue
 
 ## Data model
@@ -32,7 +34,7 @@ Deferred tasks appear in:
 
 Everywhere they appear they are marked "starts on…".
 
-You can set the start date on the task page (with presets, and bounded by the due date so the browser blocks start > due), in quick capture (the calendar button, which also works through the offline queue), through the REST API (`startDate`), and through MCP. There, `list_tasks` leaves deferred tasks out unless `includeDeferred` is set or `list` is `"deferred"`, and `gtd_overview` reports deferred counts and tasks starting today. A start date after the due date returns 400 from the API and a tool error from MCP, and the task page shows an inline message.
+You can set the start date on the task page (with presets, and bounded by the due date so the browser blocks start > due), in quick capture (the calendar button, which also works offline), through the REST API (`startDate`), and through MCP. There, `list_tasks` leaves deferred tasks out unless `includeDeferred` is set or `list` is `"deferred"`, and `gtd_overview` reports deferred counts and tasks starting today. A start date after the due date returns 400 from the API and a tool error from MCP, and the task page shows an inline message.
 
 ## Database setup
 
@@ -123,7 +125,7 @@ Hebrew, right-to-left, in Rubik (self-hosted by `next/font`, so it works offline
 
 - **Lists**, in a sidebar on desktop and a drawer on mobile, with counts: `/inbox`, `/next`, `/waiting`, `/scheduled`, `/someday`, `/done`.
   - Each list has a capture box that adds to that list, a search box, and context and project filters, all kept in the URL.
-  - **Every capture box understands `@context`:** `להתקשר לשמאי @קצר` is saved as "להתקשר לשמאי" with the context `@quick` (`lib/quick-add.ts`). Both the English names (`@focus`, `@quick`, `@out`, `@home`) and the Hebrew labels (`@ריכוז`, `@קצר`, `@בחוץ`, `@בבית`) work. Any other `@word` stays in the title. The context travels through the offline capture queue.
+  - **Every capture box understands `@context`:** `להתקשר לשמאי @קצר` is saved as "להתקשר לשמאי" with the context `@quick` (`lib/quick-add.ts`). Both the English names (`@focus`, `@quick`, `@out`, `@home`) and the Hebrew labels (`@ריכוז`, `@קצר`, `@בחוץ`, `@בבית`) work. Any other `@word` stays in the title. It works offline too.
   - **Context filters also match subtasks.** In Inbox, Next, Waiting and Someday, a filter also finds the ready subtasks of the listed tasks (not deferred, and not waiting their turn in a sequence). A matching subtask whose parent doesn't match gets a card of its own, linked to its parent and placed where the parent would be. A matching parent already shows its ready subtasks, so they don't appear twice. The chip counts match what each filter shows.
   - **Next** nudges toward contexts: a "ללא הקשר" filter chip with its count, and a one-tap context picker on each card that has no context.
   - **Scheduled** is a view, not a status. It shows every open task with a due date, grouped into overdue, today, tomorrow, this week, and later. Its sidebar badge counts overdue tasks.
@@ -200,30 +202,28 @@ A private household balance sheet at `/finance`, shared by everyone on the sign-
 - `/sw.js` is served by `app/sw.js/route.ts` from `lib/sw-source.ts`, with a version per build (the commit SHA on Vercel). Each deploy therefore installs a fresh worker. The worker:
   - precaches the offline screen together with its scripts and styles
   - caches content-hashed `/_next/static` assets
-  - serves pages network-first and keeps copies of app pages for offline reading (see below)
+  - opens the lists from its cache, serves other pages network-first, and keeps copies for offline reading (see below)
   - It is served with `no-store` so updates reach installed apps, and is registered only in production builds.
   - The route is static, so it runs at build time, and it parses the generated worker: a syntax error fails `next build` instead of silently turning off offline support.
 - On Android/Chrome, an "Install app" item appears in the menu whenever the browser offers installation (`beforeinstallprompt`).
 
-### Offline capture
+### Lists on the device (local first)
 
-Every capture goes through a local queue, online or not. `lib/offline-queue.ts` writes it to IndexedDB first, then sends it to `POST /api/capture`, so nothing typed is lost to a dead connection.
+The lists (inbox, Next, waiting, scheduled, deferred, someday, done) are drawn from the device's own copy of the tasks and projects, not by the server. Opening, filtering, capturing, completing, picking a context and ticking a checklist line are instant and work the same with no network, also when the app is opened from scratch.
 
-- **Idempotent:** each item carries a UUID created on the device, which becomes the task id. Retries are acknowledged instead of creating duplicates. Capture order is kept, and a project deleted while an item was queued doesn't block it.
-- **Syncs when:**
-  - the network comes back (`online`)
-  - the app returns to the foreground
-  - every 30 seconds while the server is unreachable
-  - on Android, through **Background Sync**: the service worker sends the queue even if the app is closed
-- **Status:** a bar on every page shows items still waiting and why (offline, server unreachable, or signed out).
-- **Opening the app with no network** lands on `/offline`, which is a capture screen: items queue on the device and reach the inbox later.
-- `/api/capture` requires the browser session and JSON (SameSite=Lax cookie), so other sites can't post to it.
+- **`lib/local/store.ts`** keeps the copy in IndexedDB (`gtd-local`) with a queue of changes, and exchanges both with `POST /api/sync`: on opening, after every change, when the network or the app comes back, every 30 seconds while something is unsent, and every 5 minutes otherwise. Ids are created on the device and re-sending is harmless, so a change is never lost or doubled.
+- **Background Sync** (Android): the service worker sends the queue even if the app is closed.
+- **`lib/local/model.ts`** repeats the rules the database triggers enforce (completing a parent completes its subtasks, subtasks follow their parent's project, and so on), and **`lib/local/lists.ts`** repeats the list queries of `lib/queries.ts`. Change a rule in both places. `scripts/local-parity.mjs` proves they agree: it runs random data and edits through both sides and compares every row, list and count.
+- **Status:** a bar says when there's no connection and how many changes are waiting. A change the server refuses is undone, with a message.
+- **Signing out** deletes the copy (with a warning if something is unsent). An expired session deletes it too but keeps the unsent changes, which go out after signing in again.
+- `POST /api/capture`, the earlier capture queue's endpoint, stays for devices that haven't updated yet. Items left in that queue move to the new one.
 
-### Offline reading
+`scripts/local-e2e.mjs` checks all this in a phone-sized browser, offline included. Both scripts empty the task tables, so they refuse to run against anything but a local database.
 
-- **Saved pages:** every app page you open online (lists, projects, project and task pages) is saved on the device, network-first. Without a network you get the last saved copy. An unsaved URL with filters falls back to the saved list, and a page never opened falls back to the offline capture screen.
-- **Background refresh:** while online, the app asks the service worker to refresh all seven main lists, at most every 10 minutes, so they're current even if you only looked at the inbox. A new service worker does the same when it installs.
-- **Read-only snapshots:** a page served from the cache is marked, and shows "offline view, as of <time>". Edit controls are disabled, since they need the server. Capture keeps working through the queue.
+### Offline reading of the other screens
+
+- **Saved pages:** project and task pages you open online are saved on the device, network-first. Without a network you get the last saved copy, marked "offline view, as of <time>" with its edit controls disabled. A page never opened falls back to `/offline`, a capture screen.
+- **List shells:** the lists' pages hold no data, so they open straight from the cache and refresh in the background.
 - **Scope and privacy:**
   - Saved pages belong to one build (their HTML references that build's scripts), and a deploy replaces them.
   - At most 80 pages are kept.
@@ -257,7 +257,7 @@ curl -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
 
 ### Device sync
 
-`POST /api/sync` lets a device keep its own copy of the tasks and projects (`lib/sync.ts`). It's the base for the local-first Android app; no screen uses it yet.
+`POST /api/sync` lets a device keep its own copy of the tasks and projects (`lib/sync.ts`). The lists use it (see Lists on the device).
 
 - **Request:** `since` (the cursor from the last sync, or `null` for everything), `now` (the device's clock) and `changes`: up to 200 `create` / `update` / `delete` operations on a `task` or `project`, each with the time it was made (`at`). The device picks the ids.
 - **Response:** a result per change, the new `cursor`, the `tasks` and `projects` that changed, and what was `deleted`. When `reset` is true, the response replaces the local copy.
