@@ -294,6 +294,35 @@ await check("going to a server screen and back", async () => {
   await tab("/inbox");
   await page.locator("main .capture").waitFor();
 });
+await check("inside the Android app: shared text lands in the inbox, and the widget's list follows the data", async () => {
+  const web = page;
+  page = await context.newPage();
+  watch(page);
+  // Stands in for the app's native side.
+  await page.addInitScript(() => {
+    window.calls = { items: [{ text: "https://example.com/a", subject: "כתבה ששותפה" }], updates: [], cleared: 0 };
+    const Gtd = {
+      update: async ({ snapshot }) => void window.calls.updates.push(JSON.parse(snapshot)),
+      clear: async () => void window.calls.cleared++,
+      takeShared: async () => ({ items: window.calls.items.splice(0) }),
+      addListener: (_event, listener) => (window.calls.shared = listener),
+    };
+    window.Capacitor = { Plugins: { Gtd } };
+  });
+  await page.goto(`${BASE}/inbox`);
+  await card("כתבה ששותפה").waitFor();
+  await page.evaluate(() => { window.calls.items.push({ text: "עוד משהו" }); window.calls.shared(); });
+  await card("עוד משהו").waitFor();
+  assert.equal(await card("כתבה ששותפה").count(), 1);
+  await until(async () => (await sql`select notes from tasks where title = 'כתבה ששותפה'`)[0]?.notes === "https://example.com/a", "sent");
+  await tab("/next");
+  const listed = () => page.evaluate(() => window.calls.updates.at(-1)?.days[0].next.map((t) => t.title) ?? []);
+  await until(async () => (await listed()).includes("לכתוב סיכום"), "first list");
+  await card("לכתוב סיכום").locator(".checkbox").first().click();
+  await until(async () => !(await listed()).includes("לכתוב סיכום"), "list without the finished task");
+  await page.close();
+  page = web;
+});
 await check("an ended session leads to sign-in and removes the data, but keeps unsent changes", async () => {
   await context.setOffline(true);
   await capture("לפני שנותקתי");
