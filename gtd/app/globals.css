@@ -426,7 +426,7 @@ button.danger { color: var(--danger); background: transparent; border-color: tra
 .new-project > summary::-webkit-details-marker, .edit-project > summary::-webkit-details-marker { display: none; }
 .stack { display: flex; flex-direction: column; gap: 10px; margin-top: 12px; padding: 16px; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); }
 .stack .primary { align-self: flex-start; }
-.edit-project > form:last-child { margin-top: 8px; }
+.edit-project > .danger { margin-top: 8px; }
 
 .tabs { display: flex; gap: 4px; border-bottom: 1px solid var(--border); margin-bottom: 18px; }
 .tabs a { padding: 8px 14px; color: var(--muted); border-bottom: 2px solid transparent; margin-bottom: -1px; }
@@ -578,27 +578,6 @@ button.danger { color: var(--danger); background: transparent; border-color: tra
 .pending ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 4px; }
 .pending li { padding: 6px 10px; border-radius: 8px; background: var(--surface); font-size: 0.95rem; }
 
-/* ---------- Offline reading ---------- */
-.snapshot {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  margin-bottom: 14px;
-  padding: 8px 12px;
-  border-radius: 10px;
-  background: var(--surface-2);
-  color: var(--muted);
-  font-size: 0.85rem;
-}
-.snapshot svg { flex: none; }
-/* A snapshot is read-only: edits need the server. Capture stays on, it goes through the queue. */
-html[data-offline] .card form button,
-html[data-offline] .detail-form,
-html[data-offline] .detail-form button,
-html[data-offline] .danger-zone,
-html[data-offline] .edit-project,
-html[data-offline] .new-project { pointer-events: none; opacity: 0.45; }
-
 /* ---------- Task links ---------- */
 .detail-top { display: flex; align-items: center; justify-content: space-between; margin-bottom: 16px; }
 .detail-top .back { margin-bottom: 0; }
@@ -682,7 +661,6 @@ html[data-offline] .new-project { pointer-events: none; opacity: 0.45; }
 /* Context nudge (Next list) */
 .chip-toggle.no-ctx { border-style: dashed; }
 .ctx-picker { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; }
-.ctx-picker form { display: contents; }
 .ctx-picker-label { font-size: 0.78rem; color: var(--muted); }
 .ctx-picker .chip { cursor: pointer; border: 1px dashed currentColor; opacity: 0.75; font: inherit; font-size: 0.78rem; }
 .ctx-picker .chip:hover, .ctx-picker .chip:focus-visible { opacity: 1; border-style: solid; }
@@ -704,6 +682,7 @@ html[data-offline] .new-project { pointer-events: none; opacity: 0.45; }
 
 /* ---------- Weekly review (focus mode) ---------- */
 .focus-shell { min-height: 100dvh; background: var(--bg); }
+.focus-shell > .pending { margin: 12px 16px; }
 .review-flow { display: flex; flex-direction: column; min-height: 100dvh; }
 .review-top { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; gap: 24px; padding: 14px 32px; background: var(--bg); border-bottom: 1px solid var(--border); }
 .review-brand { flex: none; display: flex; align-items: baseline; gap: 14px; }
@@ -766,12 +745,10 @@ html[data-offline] .new-project { pointer-events: none; opacity: 0.45; }
 .tag-waiting { color: var(--l-waiting); background: color-mix(in srgb, var(--st-waiting) 18%, transparent); }
 .tag-someday { color: var(--muted); background: color-mix(in srgb, var(--st-someday) 30%, transparent); }
 .triage-buttons { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 6px; }
-.triage-buttons form { display: contents; }
 .triage-buttons button { padding: 5px 12px; border-radius: 8px; font-size: 0.85rem; }
 .triage-keep[aria-pressed="true"] { color: var(--accent); border-color: color-mix(in srgb, var(--accent) 50%, transparent); background: var(--accent-soft); }
 .follow-up { grid-column: 1 / -1; display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; font-size: 0.85rem; color: var(--warn); }
 .follow-up-chips { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
-.follow-up-chips > form:not(.follow-up-date) { display: contents; }
 .chip-amber { padding: 4px 14px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--warn) 55%, transparent); background: none; color: var(--warn); font-size: 0.85rem; }
 .chip-amber:hover { background: var(--warn-soft); }
 .chip-amber.on { background: var(--warn); border-color: var(--warn); color: var(--on-warn); font-weight: 600; }
@@ -836,8 +813,8 @@ html[data-offline] .new-project { pointer-events: none; opacity: 0.45; }
 
   .review-footer { gap: 10px; padding: 12px 16px calc(12px + env(safe-area-inset-bottom)); }
   .footer-note { display: none; }
-  .review-footer form { flex: 1; }
-  .review-footer form button, .review-footer > .button.primary { width: 100%; min-height: 52px; justify-content: center; }
+  .review-footer > button { flex: 1; }
+  .review-footer > button, .review-footer > .button.primary { width: 100%; min-height: 52px; justify-content: center; }
   .button.skip { min-height: 52px; }
 }
 

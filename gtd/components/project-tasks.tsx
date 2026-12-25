@@ -1,16 +1,16 @@
-import Link from "next/link";
+import { LocalLink } from "@/components/local-link";
 import { CalendarClock, CalendarDays, Lock } from "lucide-react";
 import { DoneButton } from "@/components/done-button";
 import { contextIcons } from "@/components/icons";
 import { MoveButtons } from "@/components/move-buttons";
 import { FollowUpChips, waitingFor } from "@/components/triage";
-import type { Task } from "@/db/schema";
+import type { LocalTask } from "@/lib/local/model";
 import { contextLabels, dueTone, formatDate, relativeDue, relativeStart } from "@/lib/labels";
 import { LinkedText } from "@/components/linked-text";
 import { blockedIds } from "@/lib/sequence";
 
 type RowProps = {
-  task: Task;
+  task: LocalTask;
   today: string;
   from: string;
   current?: boolean; // the project's next action right now
@@ -29,10 +29,10 @@ export function ProjectTaskRow({ task, today, from, current, blocked, movable, o
     <li className={`ptask${current ? " is-current" : ""}${blocked ? " is-blocked" : ""}${done ? " is-done" : ""}`}>
       <DoneButton id={task.id} done={done} openSubtasks={openSubtasks} />
       <div className="ptask-body">
-        <Link href={`/tasks/${task.id}?from=${encodeURIComponent(from)}`} className="ptask-title">
+        <LocalLink href={`/tasks/${task.id}?from=${encodeURIComponent(from)}`} className="ptask-title">
           {blocked && <Lock size={13} className="lock" aria-label="חסום" />}
           {task.title}
-        </Link>
+        </LocalLink>
         {wait && <span className="ptask-sub"><LinkedText text={wait} /></span>}
       </div>
       <div className="ptask-meta">
@@ -69,7 +69,7 @@ export function ProjectTaskRow({ task, today, from, current, blocked, movable, o
   );
 }
 
-type GroupProps = { parent: Task; subtasks: Task[]; today: string; from: string; currentId?: string; blocked?: boolean; movable?: boolean };
+type GroupProps = { parent: LocalTask; subtasks: LocalTask[]; today: string; from: string; currentId?: string; blocked?: boolean; movable?: boolean };
 
 // A parent with its subtasks, as one box. In a sequential parent only the first open step is
 // actionable; the rest are shown locked.
@@ -80,10 +80,10 @@ export function ProjectTaskGroup({ parent, subtasks, today, from, currentId, blo
     <li className={`ptask-group${blocked ? " is-blocked" : ""}`}>
       <div className="group-head">
         <span className="group-kind">{parent.sequential ? "רצף" : "תתי־משימות"}</span>
-        <Link href={`/tasks/${parent.id}?from=${encodeURIComponent(from)}`} className="group-title">
+        <LocalLink href={`/tasks/${parent.id}?from=${encodeURIComponent(from)}`} className="group-title">
           {blocked && <Lock size={13} className="lock" aria-label="חסום" />}
           {parent.title}
-        </Link>
+        </LocalLink>
         <span className="group-count">{done}/{subtasks.length}</span>
         {movable && parent.status !== "done" && <MoveButtons id={parent.id} />}
       </div>

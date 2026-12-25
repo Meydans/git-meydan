@@ -1,6 +1,6 @@
 "use client";
 
-import Link from "next/link";
+import { LocalLink } from "@/components/local-link";
 import { CalendarClock, CalendarDays, Check, CornerDownLeft, ListTree, Lock } from "lucide-react";
 import { DoneButton } from "@/components/done-button";
 import { contextIcons } from "@/components/icons";
@@ -51,7 +51,7 @@ function Notes({ task, href }: { task: LocalTask; href: string }) {
           <p key={i}><LinkedText text={line.text} /></p>
         ),
       )}
-      {lines.length > shown.length && <Link href={href} className="more">עוד…</Link>}
+      {lines.length > shown.length && <LocalLink href={href} className="more">עוד…</LocalLink>}
     </div>
   );
 }
@@ -102,23 +102,23 @@ export function TaskCard({ task, project, today, from, hideProject, subtasks = [
 
   return (
     <li className={`card${done ? " card-done" : ""}${deferred ? " card-deferred" : ""}${blocked ? " card-blocked" : ""}`}>
-      <DoneButton local id={task.id} done={done} openSubtasks={openSubtasks} />
+      <DoneButton id={task.id} done={done} openSubtasks={openSubtasks} />
 
       <div className="card-body">
         {parentTitle && task.parentId && (
-          <Link href={`/tasks/${task.parentId}?from=${encodeURIComponent(from)}`} className="parent-link">
+          <LocalLink href={`/tasks/${task.parentId}?from=${encodeURIComponent(from)}`} className="parent-link">
             <CornerDownLeft size={12} /> {parentTitle}
-          </Link>
+          </LocalLink>
         )}
-        <Link href={href} className="card-title">
+        <LocalLink href={href} className="card-title">
           {blocked && <Lock size={14} className="lock" aria-label="חסום" />}
           {task.title}
-        </Link>
+        </LocalLink>
 
         {project && !hideProject && (
-          <Link href={`/projects/${project.id}`} className="project-link" style={{ "--hue": projectHue(project.id) } as React.CSSProperties}>
+          <LocalLink href={`/projects/${project.id}`} className="project-link" style={{ "--hue": projectHue(project.id) } as React.CSSProperties}>
             {project.name}
-          </Link>
+          </LocalLink>
         )}
 
         {lines.length > 0 &&
@@ -175,10 +175,10 @@ export function TaskCard({ task, project, today, from, hideProject, subtasks = [
               const subHref = `/tasks/${sub.id}?from=${encodeURIComponent(from)}`;
               return (
                 <li key={sub.id} className="ready-subtask">
-                  <DoneButton local id={sub.id} done={false} />
+                  <DoneButton id={sub.id} done={false} />
                   <div className="ready-body">
                     <div className="ready-head">
-                      <Link href={subHref} className="ready-title">{sub.title}</Link>
+                      <LocalLink href={subHref} className="ready-title">{sub.title}</LocalLink>
                       <ContextChip task={sub} />
                       {sub.dueDate && <span className={`chip due due-${dueTone(sub.dueDate, today)}`}>{relativeDue(sub.dueDate, today)}</span>}
                     </div>
@@ -202,11 +202,11 @@ export function TaskCard({ task, project, today, from, hideProject, subtasks = [
             <ul>
               {subtasks.map((sub) => (
                 <li key={sub.id} className={`subtask${sub.status === "done" ? " is-done" : ""}${subBlocked.has(sub.id) ? " is-blocked" : ""}`}>
-                  <DoneButton local id={sub.id} done={sub.status === "done"} small />
-                  <Link href={`/tasks/${sub.id}?from=${encodeURIComponent(from)}`}>
+                  <DoneButton id={sub.id} done={sub.status === "done"} small />
+                  <LocalLink href={`/tasks/${sub.id}?from=${encodeURIComponent(from)}`}>
                     {subBlocked.has(sub.id) && <Lock size={12} className="lock" aria-label="חסום" />}
                     {sub.title}
-                  </Link>
+                  </LocalLink>
                   {sub.dueDate && sub.status !== "done" && (
                     <span className={`chip due due-${dueTone(sub.dueDate, today)}`}>{relativeDue(sub.dueDate, today)}</span>
                   )}

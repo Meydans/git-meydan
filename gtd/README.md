@@ -14,6 +14,7 @@ It is a separate Vercel project whose Root Directory is `gtd/`.
 - [x] Offline 3: offline reading of synced lists
 - [x] Local first 1: device sync
 - [x] Local first 2: lists, capture and completion from the device's own copy
+- [x] Local first 3: task editing, projects and the weekly review
 - [x] Project reviews: review cadence, stalled projects, and a review queue
 
 ## Data model
@@ -165,7 +166,7 @@ Hebrew, right-to-left, in Rubik (self-hosted by `next/font`, so it works offline
       - rows at least 48px tall with 22px checkboxes
       - quick add pinned above the tab bar
 
-Pages read the database on the server, and edits go through Server Actions. The browser never sees `API_TOKEN`.
+Pages work on the device's own copy of the data, which syncs with the server (see Local first). The browser never sees `API_TOKEN`.
 `proxy.ts` sends signed-out visitors to `/login`, and every page and action also checks the session itself.
 
 ### Theme "Shapes"
@@ -202,33 +203,26 @@ A private household balance sheet at `/finance`, shared by everyone on the sign-
 - `/sw.js` is served by `app/sw.js/route.ts` from `lib/sw-source.ts`, with a version per build (the commit SHA on Vercel). Each deploy therefore installs a fresh worker. The worker:
   - precaches the offline screen together with its scripts and styles
   - caches content-hashed `/_next/static` assets
-  - opens the lists from its cache, serves other pages network-first, and keeps copies for offline reading (see below)
+  - opens the app's screens from its cache (see Local first)
   - It is served with `no-store` so updates reach installed apps, and is registered only in production builds.
   - The route is static, so it runs at build time, and it parses the generated worker: a syntax error fails `next build` instead of silently turning off offline support.
 - On Android/Chrome, an "Install app" item appears in the menu whenever the browser offers installation (`beforeinstallprompt`).
 
-### Lists on the device (local first)
+### Local first
 
-The lists (inbox, Next, waiting, scheduled, deferred, someday, done) are drawn from the device's own copy of the tasks and projects, not by the server. Opening, filtering, capturing, completing, picking a context and ticking a checklist line are instant and work the same with no network, also when the app is opened from scratch.
+Every GTD screen (the lists, tasks, projects and the weekly review) is drawn from the device's own copy of the tasks and projects, not by the server. Opening, moving between screens, editing, capturing and completing are instant and work the same with no network, also when the app is opened from scratch. Only the finance pages and sign-in need the server.
 
 - **`lib/local/store.ts`** keeps the copy in IndexedDB (`gtd-local`) with a queue of changes, and exchanges both with `POST /api/sync`: on opening, after every change, when the network or the app comes back, every 30 seconds while something is unsent, and every 5 minutes otherwise. Ids are created on the device and re-sending is harmless, so a change is never lost or doubled.
 - **Background Sync** (Android): the service worker sends the queue even if the app is closed.
-- **`lib/local/model.ts`** repeats the rules the database triggers enforce (completing a parent completes its subtasks, subtasks follow their parent's project, and so on), and **`lib/local/lists.ts`** repeats the list queries of `lib/queries.ts`. Change a rule in both places. `scripts/local-parity.mjs` proves they agree: it runs random data and edits through both sides and compares every row, list and count.
+- **`lib/local/model.ts`** repeats the rules the database triggers enforce (completing a parent completes its subtasks, subtasks follow their parent's project, one level of nesting, date order, and so on), and **`lib/local/lists.ts`** repeats the list queries of `lib/queries.ts`. Change a rule in both places. `scripts/local-parity.mjs` proves they agree: it runs random data and edits through both sides and compares every row, list and count. Rules without SQL (`sequence.ts`, `focus.ts`, `health.ts`) are shared.
+- **`lib/local/edits.ts`** is what the screens call to change something. Forms send only the fields that were changed, so saving a task doesn't undo an edit made elsewhere meanwhile.
+- **Pages** are empty shells that render `components/screens`, which follows the URL by itself. Links between screens (`LocalLink`, `go`) only change the URL.
+- **Offline shells:** the service worker opens a shell straight from its cache and refreshes it in the background. All task pages share one, and so do all project pages. A shell belongs to one build (it references that build's scripts), and holds no tasks. Login, OAuth, API and finance are never cached; without a network they show `/offline`, a capture screen.
 - **Status:** a bar says when there's no connection and how many changes are waiting. A change the server refuses is undone, with a message.
 - **Signing out** deletes the copy (with a warning if something is unsent). An expired session deletes it too but keeps the unsent changes, which go out after signing in again.
 - `POST /api/capture`, the earlier capture queue's endpoint, stays for devices that haven't updated yet. Items left in that queue move to the new one.
 
 `scripts/local-e2e.mjs` checks all this in a phone-sized browser, offline included. Both scripts empty the task tables, so they refuse to run against anything but a local database.
-
-### Offline reading of the other screens
-
-- **Saved pages:** project and task pages you open online are saved on the device, network-first. Without a network you get the last saved copy, marked "offline view, as of <time>" with its edit controls disabled. A page never opened falls back to `/offline`, a capture screen.
-- **List shells:** the lists' pages hold no data, so they open straight from the cache and refresh in the background.
-- **Scope and privacy:**
-  - Saved pages belong to one build (their HTML references that build's scripts), and a deploy replaces them.
-  - At most 80 pages are kept.
-  - Login, OAuth and API responses are never cached.
-  - **Logging out deletes the saved pages**, and so does any response that redirects to the login page (an expired session).
 
 ## API
 
@@ -257,7 +251,7 @@ curl -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
 
 ### Device sync
 
-`POST /api/sync` lets a device keep its own copy of the tasks and projects (`lib/sync.ts`). The lists use it (see Lists on the device).
+`POST /api/sync` lets a device keep its own copy of the tasks and projects (`lib/sync.ts`). The app's screens use it (see Local first).
 
 - **Request:** `since` (the cursor from the last sync, or `null` for everything), `now` (the device's clock) and `changes`: up to 200 `create` / `update` / `delete` operations on a `task` or `project`, each with the time it was made (`at`). The device picks the ids.
 - **Response:** a result per change, the new `cursor`, the `tasks` and `projects` that changed, and what was `deleted`. When `reset` is true, the response replaces the local copy.

@@ -47,3 +47,18 @@ export function InstallButton() {
     </button>
   );
 }
+
+// Asks the service worker to keep a page for every screen, so each one opens with no network.
+export function keepPages() {
+  navigator.serviceWorker?.ready.then((registration) => registration.active?.postMessage("warm")).catch(() => {});
+}
+
+// On sign-out, or when the session has ended.
+export async function clearOfflinePages() {
+  try {
+    const keys = await caches.keys();
+    await Promise.all(keys.filter((key) => key.startsWith("gtd-pages-")).map((key) => caches.delete(key)));
+  } catch {
+    // No Cache Storage: nothing was saved.
+  }
+}

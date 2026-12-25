@@ -1,7 +1,7 @@
 import { and, asc, eq, inArray, isNotNull, sql } from "drizzle-orm";
 import { db } from "@/db";
 import { projects, tasks } from "@/db/schema";
-import { healthOf, type ProjectHealth } from "./health";
+import { healthOf, queueOf, type ProjectHealth } from "./health";
 import { todayInIsrael } from "./labels";
 import { isAvailable } from "./queries";
 import { isUnblocked } from "./sequence";
@@ -43,21 +43,8 @@ export async function healthOfProject(id: string): Promise<ProjectHealth | undef
   return healthOf(project, withNext.has(id));
 }
 
-// The review queue: stalled projects first, then the longest overdue (never reviewed first).
-export function queueOf(health: ProjectHealth[]) {
-  return health.filter((p) => p.needsReview).sort(
-    (a, b) =>
-      Number(b.isStalled) - Number(a.isStalled) ||
-      (a.nextReviewAt?.getTime() ?? -Infinity) - (b.nextReviewAt?.getTime() ?? -Infinity),
-  );
-}
-
 export async function reviewQueue() {
   return queueOf(await projectHealth());
-}
-
-export async function reviewCount() {
-  return (await reviewQueue()).length;
 }
 
 // Marks a project reviewed now. The next review comes due after its cadence; a stall present

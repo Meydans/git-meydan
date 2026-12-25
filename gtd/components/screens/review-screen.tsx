@@ -1,29 +1,36 @@
-import Link from "next/link";
+"use client";
+
+import { useSearchParams } from "next/navigation";
+import { LocalLink } from "@/components/local-link";
 import { ArrowLeft, Check, CheckCircle2, X } from "lucide-react";
-import { markReviewed, setProjectStatus } from "@/app/actions";
 import { Capture } from "@/components/capture";
 import { OutcomeCheck } from "@/components/review-client";
 import { ReviewMeta } from "@/components/review-meta";
 import { TriageItem } from "@/components/triage";
-import { projectStatus, type Task } from "@/db/schema";
-import { projectHue, projectStatusLabels, relativeDue, todayInIsrael } from "@/lib/labels";
-import { projectFocus } from "@/lib/next-action";
-import { allProjects, listTasks, projectTasksOrdered } from "@/lib/queries";
-import { projectHealth, queueOf, type ProjectHealth } from "@/lib/review";
+import { projectStatus } from "@/db/schema";
+import { projectHue, projectStatusLabels, relativeDue } from "@/lib/labels";
+import { queueOf } from "@/lib/health";
+import { editProject, markReviewed } from "@/lib/local/edits";
+import { calendarAhead, focusOfProject, indexOf, listTasks, projectStates, tasksOf, type ProjectState } from "@/lib/local/lists";
+import type { Data, LocalTask } from "@/lib/local/model";
+import { go } from "@/lib/local/routes";
 import { blockedIds } from "@/lib/sequence";
-import { calendarAhead, clearable, REVIEW_STEPS, stepCounts, stepLabels, type ReviewStep } from "@/lib/weekly-review";
-
-export const metadata = { title: "GTD · סקירה שבועית" };
+import { clearable, REVIEW_STEPS, stepLabels, type ReviewStep } from "@/lib/weekly-review";
 
 const href = (step: ReviewStep, project?: string) => `/review?step=${step}${project ? `&project=${project}` : ""}`;
 
-export default async function ReviewPage({ searchParams }: PageProps<"/review">) {
-  const sp = await searchParams;
-  const today = todayInIsrael();
-  const counts = await stepCounts(today);
+function stepCounts(data: Data): Record<ReviewStep, number> {
+  const ix = indexOf(data);
+  const count = (list: "inbox" | "waiting" | "someday") => listTasks(ix, list, {}).length;
+  return { inbox: count("inbox"), waiting: count("waiting"), projects: queueOf(projectStates(data)).length, someday: count("someday"), calendar: calendarAhead(ix).length };
+}
+
+export function ReviewScreen({ data }: { data: Data }) {
+  const params = useSearchParams();
+  const counts = stepCounts(data);
   // Without a step, start at the first one that has something waiting.
   const step: ReviewStep =
-    REVIEW_STEPS.find((s) => s === sp.step) ?? REVIEW_STEPS.find((s) => clearable(s) && counts[s] > 0) ?? "projects";
+    REVIEW_STEPS.find((s) => s === params.get("step")) ?? REVIEW_STEPS.find((s) => clearable(s) && counts[s] > 0) ?? "projects";
   const index = REVIEW_STEPS.indexOf(step);
   const nextStep = REVIEW_STEPS[index + 1];
 
@@ -37,10 +44,10 @@ export default async function ReviewPage({ searchParams }: PageProps<"/review">)
           {REVIEW_STEPS.map((s, i) => {
             const clear = clearable(s) && counts[s] === 0;
             return (
-              <Link key={s} href={href(s)} className={`step${s === step ? " current" : ""}${clear ? " clear" : ""}`} aria-current={s === step ? "step" : undefined}>
+              <LocalLink key={s} href={href(s)} className={`step${s === step ? " current" : ""}${clear ? " clear" : ""}`} aria-current={s === step ? "step" : undefined}>
                 {clear ? <Check size={14} /> : <span>{i + 1} ·</span>} {stepLabels[s]}
                 {!clear && counts[s] > 0 && <span className="step-count">{counts[s]}</span>}
-              </Link>
+              </LocalLink>
             );
           })}
         </nav>
@@ -54,30 +61,28 @@ export default async function ReviewPage({ searchParams }: PageProps<"/review">)
             ))}
           </div>
         </div>
-        <Link href="/projects" className="review-exit" aria-label="יציאה ושמירה">
+        <LocalLink href="/projects" className="review-exit" aria-label="יציאה ושמירה">
           <span>יציאה ושמירה</span>
           <X size={20} />
-        </Link>
+        </LocalLink>
       </header>
 
       {step === "projects" ? (
-        <ProjectsStep projectId={first(sp.project)} today={today} nextStep={nextStep} />
+        <ProjectsStep projectId={params.get("project")} data={data} nextStep={nextStep} />
       ) : (
-        <ListStep step={step} today={today} nextStep={nextStep} />
+        <ListStep step={step} data={data} nextStep={nextStep} />
       )}
     </div>
   );
 }
 
-const first = (v: string | string[] | undefined) => (Array.isArray(v) ? v[0] : v);
-
 function StepFooter({ nextStep, children }: { nextStep?: ReviewStep; children?: React.ReactNode }) {
   return (
     <footer className="review-footer">
       {children ?? (
-        <Link href={nextStep ? href(nextStep) : "/projects"} className="button primary">
+        <LocalLink href={nextStep ? href(nextStep) : "/projects"} className="button primary">
           {nextStep ? <>המשך: {stepLabels[nextStep]} <ArrowLeft size={16} /></> : <>סיום הסקירה <Check size={16} /></>}
-        </Link>
+        </LocalLink>
       )}
     </footer>
   );
@@ -90,13 +95,12 @@ const stepHints: Record<Exclude<ReviewStep, "projects">, string> = {
   calendar: `מה מגיע ב־14 הימים הקרובים, כולל מה שבאיחור. כדאי לעבור גם על היומן.`,
 };
 
-async function ListStep({ step, today, nextStep }: { step: Exclude<ReviewStep, "projects">; today: string; nextStep?: ReviewStep }) {
+function ListStep({ step, data, nextStep }: { step: Exclude<ReviewStep, "projects">; data: Data; nextStep?: ReviewStep }) {
   const from = href(step);
-  const [rows, projects] = await Promise.all([
-    step === "calendar" ? calendarAhead(today) : listTasks(step, {}, today),
-    step === "someday" ? allProjects() : Promise.resolve([]),
-  ]);
-  const somedayProjects = projects.filter((p) => p.status === "someday");
+  const ix = indexOf(data);
+  const { today } = ix;
+  const rows = step === "calendar" ? calendarAhead(ix) : listTasks(ix, step, {});
+  const somedayProjects = step === "someday" ? projectStates(data).filter((p) => p.status === "someday") : [];
 
   return (
     <>
@@ -114,7 +118,7 @@ async function ListStep({ step, today, nextStep }: { step: Exclude<ReviewStep, "
             {rows.map((t) => (
               <li key={t.id}>
                 <span className={`chip due ${t.dueDate! < today ? "due-overdue" : ""}`}>{relativeDue(t.dueDate!, today)}</span>
-                <Link href={`/tasks/${t.id}?from=${encodeURIComponent(from)}`}>{t.title}</Link>
+                <LocalLink href={`/tasks/${t.id}?from=${encodeURIComponent(from)}`}>{t.title}</LocalLink>
               </li>
             ))}
           </ul>
@@ -133,12 +137,8 @@ async function ListStep({ step, today, nextStep }: { step: Exclude<ReviewStep, "
                   {somedayProjects.map((p) => (
                     <li key={p.id} style={{ "--hue": projectHue(p.id) } as React.CSSProperties}>
                       <span className="project-dot" />
-                      <Link href={`/projects/${p.id}`}>{p.name}</Link>
-                      <form action={setProjectStatus}>
-                        <input type="hidden" name="id" value={p.id} />
-                        <input type="hidden" name="status" value="active" />
-                        <button>להפעיל</button>
-                      </form>
+                      <LocalLink href={`/projects/${p.id}`}>{p.name}</LocalLink>
+                      <button type="button" onClick={() => editProject(p.id, { status: "active" })}>להפעיל</button>
                     </li>
                   ))}
                 </ul>
@@ -152,8 +152,10 @@ async function ListStep({ step, today, nextStep }: { step: Exclude<ReviewStep, "
   );
 }
 
-async function ProjectsStep({ projectId, today, nextStep }: { projectId?: string; today: string; nextStep?: ReviewStep }) {
-  const health = await projectHealth();
+function ProjectsStep({ projectId, data, nextStep }: { projectId: string | null; data: Data; nextStep?: ReviewStep }) {
+  const ix = indexOf(data);
+  const { today } = ix;
+  const health = projectStates(data);
   const queue = queueOf(health);
   const reviewedToday = health.filter((p) => p.status === "active" && !p.needsReview && p.daysSinceReview === 0);
   const done = reviewedToday.length;
@@ -178,11 +180,11 @@ async function ProjectsStep({ projectId, today, nextStep }: { projectId?: string
   const after = position === -1 ? queue[0] : queue[position + 1];
   const then = after ? href("projects", after.id) : nextStep ? href(nextStep) : "/projects";
   const from = href("projects", current.id);
-  const open = (await projectTasksOrdered(current.id)).filter((t) => t.status !== "done");
+  const open = tasksOf(ix, current.id).filter((t) => t.status !== "done");
   const top = open.filter((t) => !t.parentId);
   const blocked = blockedIds(top, current.sequential);
-  const subtaskCount = (t: Task) => open.filter((c) => c.parentId === t.id).length;
-  const focus = (await projectFocus([current], today)).get(current.id);
+  const subtaskCount = (t: LocalTask) => open.filter((c) => c.parentId === t.id).length;
+  const focus = focusOfProject(ix, current);
 
   return (
     <>
@@ -194,11 +196,11 @@ async function ProjectsStep({ projectId, today, nextStep }: { projectId?: string
           <ul>
             {queue.map((p, i) => (
               <li key={p.id}>
-                <Link href={href("projects", p.id)} className={`queue-item${p.id === current.id ? " current" : ""}`} style={{ "--hue": projectHue(p.id) } as React.CSSProperties}>
+                <LocalLink href={href("projects", p.id)} className={`queue-item${p.id === current.id ? " current" : ""}`} style={{ "--hue": projectHue(p.id) } as React.CSSProperties}>
                   <span className="project-dot" />
                   <span className="queue-name">{p.name}</span>
                   <span className="queue-tag">{p.id === current.id ? "עכשיו" : i === position + 1 ? "הבא" : p.isStalled ? "תקוע" : ""}</span>
-                </Link>
+                </LocalLink>
               </li>
             ))}
             {reviewedToday.map((p) => (
@@ -221,7 +223,7 @@ async function ProjectsStep({ projectId, today, nextStep }: { projectId?: string
           <div className="review-project-head" style={{ "--hue": projectHue(current.id) } as React.CSSProperties}>
             <h1>
               <span className="project-dot" />
-              <Link href={`/projects/${current.id}`}>{current.name}</Link>
+              <LocalLink href={`/projects/${current.id}`}>{current.name}</LocalLink>
             </h1>
             <p className="hint">
               {current.daysSinceReview === null ? "סקירה ראשונה" : `נסקר לפני ${current.daysSinceReview} ימים`} · {open.length} משימות פתוחות
@@ -256,29 +258,40 @@ async function ProjectsStep({ projectId, today, nextStep }: { projectId?: string
             </section>
           ) : (
             <p className="review-box ok">
-              <Check size={16} /> <strong>3. יש פעולה הבאה ברורה.</strong> {focus?.nextAction ? `"${focus.nextAction.title}"` : "הפרויקט לא תקוע."}
+              <Check size={16} /> <strong>3. יש פעולה הבאה ברורה.</strong> {focus.nextAction ? `"${focus.nextAction.title}"` : "הפרויקט לא תקוע."}
             </p>
           )}
         </main>
       </div>
 
       <StepFooter>
-        <Link href={then} className="button skip">דלג</Link>
+        <LocalLink href={then} className="button skip">דלג</LocalLink>
         <span className="footer-note">הסקירה הבאה: בעוד {current.reviewCadenceDays} ימים</span>
-        <form action={markReviewed}>
-          <input type="hidden" name="id" value={current.id} />
-          <input type="hidden" name="returnTo" value={then} />
-          <button className="primary">סמן כנסקר והמשך <ArrowLeft size={16} /></button>
-        </form>
+        <button
+          type="button"
+          className="primary"
+          onClick={() => {
+            markReviewed(current.id);
+            go(then);
+          }}
+        >
+          סמן כנסקר והמשך <ArrowLeft size={16} />
+        </button>
       </StepFooter>
     </>
   );
 }
 
-function ProjectStatusForm({ project }: { project: ProjectHealth }) {
+function ProjectStatusForm({ project }: { project: ProjectState }) {
   return (
-    <form action={setProjectStatus} className="status-form">
-      <input type="hidden" name="id" value={project.id} />
+    <form
+      key={`${project.id} ${project.status}`}
+      className="status-form"
+      onSubmit={(e) => {
+        e.preventDefault();
+        editProject(project.id, { status: new FormData(e.currentTarget).get("status") as ProjectState["status"] });
+      }}
+    >
       <select name="status" defaultValue={project.status} aria-label="סטטוס הפרויקט">
         {projectStatus.enumValues.map((s) => (
           <option key={s} value={s}>{projectStatusLabels[s]}</option>

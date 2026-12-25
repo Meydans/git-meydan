@@ -1,11 +1,12 @@
-import Link from "next/link";
+import { LocalLink } from "@/components/local-link";
 import { Lock } from "lucide-react";
-import { setFollowUp, setTaskStatus } from "@/app/actions";
+import { completeTask, editTask, setFollowUp } from "@/lib/local/edits";
+import type { LocalTask } from "@/lib/local/model";
 import { contextIcons } from "@/components/icons";
 import { KeepButton } from "@/components/review-client";
 import type { Task } from "@/db/schema";
 import { LinkedText } from "@/components/linked-text";
-import { contextLabels, relativeDue } from "@/lib/labels";
+import { addDays, contextLabels, relativeDue } from "@/lib/labels";
 
 const TARGETS = [
   ["done", "הושלם"],
@@ -17,12 +18,12 @@ const TARGETS = [
 const tagLabels: Record<Task["status"], string> = { inbox: "איסוף", next: "הבאה", waiting: "ממתין", someday: "אולי", done: "הושלם" };
 
 // The "ממתין ל: …" line a waiting item carries in its notes, if any.
-export function waitingFor(task: Task) {
+export function waitingFor(task: LocalTask) {
   const line = task.notes?.split("\n").find((l) => l.trim().startsWith("ממתין ל"));
   return line?.trim() ?? null;
 }
 
-type Props = { task: Task; from: string; today: string; index: number; total: number; blocked?: boolean; subtaskCount?: number };
+type Props = { task: LocalTask; from: string; today: string; index: number; total: number; blocked?: boolean; subtaskCount?: number };
 
 // One task in the weekly review: keep it where it is, or move it in one click. A waiting item
 // with no follow-up date also asks when to check again.
@@ -36,10 +37,10 @@ export function TriageItem({ task, from, today, index, total, blocked, subtaskCo
         <span className="triage-count">משימה {index + 1} מתוך {total}</span>
         <div className="triage-head">
           <span className={`status-tag tag-${task.status}`}>{tagLabels[task.status]}</span>
-          <Link href={`/tasks/${task.id}?from=${encodeURIComponent(from)}`} className="triage-title">
+          <LocalLink href={`/tasks/${task.id}?from=${encodeURIComponent(from)}`} className="triage-title">
             {blocked && <Lock size={13} className="lock" aria-label="חסום" />}
             {task.title}
-          </Link>
+          </LocalLink>
           {ContextIcon && task.context && (
             <span className={`chip ctx ctx-${task.context.slice(1)}`}>
               <ContextIcon size={13} />
@@ -61,11 +62,9 @@ export function TriageItem({ task, from, today, index, total, blocked, subtaskCo
       <div className="triage-buttons">
         <KeepButton />
         {TARGETS.filter(([s]) => s !== task.status).map(([status, label]) => (
-          <form key={status} action={setTaskStatus}>
-            <input type="hidden" name="id" value={task.id} />
-            <input type="hidden" name="status" value={status} />
-            <button className={`triage-${status}`}>{label}</button>
-          </form>
+          <button key={status} type="button" className={`triage-${status}`} onClick={() => (status === "done" ? completeTask(task.id) : editTask(task.id, { status }))}>
+            {label}
+          </button>
         ))}
       </div>
 
@@ -84,14 +83,17 @@ export function FollowUpChips({ id, today }: { id: string; today: string }) {
   return (
     <div className="follow-up-chips">
       {([[1, "מחר"], [7, "בעוד שבוע"]] as const).map(([days, label]) => (
-        <form key={days} action={setFollowUp}>
-          <input type="hidden" name="id" value={id} />
-          <input type="hidden" name="days" value={days} />
-          <button className={days === 7 ? "chip-amber on" : "chip-amber"}>{label}</button>
-        </form>
+        <button key={days} type="button" className={days === 7 ? "chip-amber on" : "chip-amber"} onClick={() => setFollowUp(id, addDays(today, days))}>
+          {label}
+        </button>
       ))}
-      <form action={setFollowUp} className="follow-up-date">
-        <input type="hidden" name="id" value={id} />
+      <form
+        className="follow-up-date"
+        onSubmit={(e) => {
+          e.preventDefault();
+          setFollowUp(id, String(new FormData(e.currentTarget).get("date")));
+        }}
+      >
         <input type="date" name="date" min={today} aria-label="תאריך מעקב" required />
         <button className="chip-amber">קבע</button>
       </form>

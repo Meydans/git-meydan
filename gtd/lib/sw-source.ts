@@ -9,15 +9,15 @@ const CACHE = "gtd-" + VERSION;
 const PAGES = "gtd-pages-" + VERSION;
 const OFFLINE_URL = "/offline";
 const SYNC_TAG = "gtd-sync";
-const MAX_PAGES = 80;
-// The main lists, refreshed in the background so they're current when the network is gone.
-const WARM_URLS = ["/inbox", "/next", "/waiting", "/scheduled", "/deferred", "/someday", "/done", "/projects"];
-// App pages worth keeping for offline reading. Everything else (login, OAuth, API) is never cached.
-const CACHEABLE = ["/inbox", "/next", "/waiting", "/scheduled", "/deferred", "/someday", "/done", "/projects", "/tasks"];
-// The lists are drawn from the device's own copy of the data (lib/local/store.ts), so their page is
-// only a shell: it opens straight from the cache and refreshes in the background.
-const SHELLS = ["/inbox", "/next", "/waiting", "/scheduled", "/deferred", "/someday", "/done"];
-const isCacheable = (path) => CACHEABLE.some((prefix) => path === prefix || path.startsWith(prefix + "/"));
+// The app's screens are drawn from the device's own copy of the data (lib/local/store.ts), so a page
+// is only a shell: it opens straight from the cache and refreshes in the background. All task pages
+// share one shell, and so do all project pages. Everything else (login, OAuth, API, finance) is
+// never cached.
+const SHELLS = ["/inbox", "/next", "/waiting", "/scheduled", "/deferred", "/someday", "/done", "/projects", "/review", "/projects/-", "/tasks/-"];
+const shellOf = (path) => {
+  const shell = path.replace(/^\\/(tasks|projects)\\/[^/]+$/, "/$1/-");
+  return SHELLS.includes(shell) ? shell : null;
+};
 
 // Caches the scripts and styles a page's HTML refers to, those not cached yet.
 async function cacheAssets(html) {
@@ -35,8 +35,8 @@ async function precache() {
   await cache.addAll(["/icons/icon-192.png", "/manifest.webmanifest"]);
 }
 
-// Stores a page for offline reading. A redirect means the session ended: drop what's cached.
-async function storePage(request, response) {
+// Keeps a shell. A redirect means the session ended: drop what's cached.
+async function storeShell(shell, response) {
   // (A navigation's redirect is opaque: it has a type but no URL.)
   if (response.type === "opaqueredirect" || response.redirected || new URL(response.url).pathname === "/login") {
     await caches.delete(PAGES);
@@ -44,39 +44,20 @@ async function storePage(request, response) {
   }
   const type = response.headers.get("content-type") || "";
   if (!response.ok || !type.includes("text/html")) return;
-  const cache = await caches.open(PAGES);
-  const path = new URL(request.url).pathname;
-  // A shell is of no use without its scripts and styles: have them all before keeping it.
-  if (SHELLS.includes(path)) await cacheAssets(await response.clone().text());
-  await cache.put(SHELLS.includes(path) ? path : request, response);
-  const keys = (await cache.keys()).filter((key) => !SHELLS.includes(new URL(key.url).pathname));
-  await Promise.all(keys.slice(0, Math.max(0, keys.length - MAX_PAGES)).map((key) => cache.delete(key)));
+  // It is of no use without its scripts and styles: have them all before keeping it.
+  await cacheAssets(await response.clone().text());
+  await (await caches.open(PAGES)).put(shell, response);
 }
 
+// Fetches the shells this build doesn't have yet.
 async function warmPages() {
-  await Promise.all(
-    WARM_URLS.map((url) =>
-      fetch(url, { credentials: "same-origin" })
-        .then((response) => storePage(new Request(url), response))
-        .catch(() => {}),
-    ),
-  );
-}
-
-// Marks a page served from the cache so the app can show it as a read-only snapshot.
-async function markCached(response) {
-  const html = await response.text();
-  const marked = html.replace("</head>", '<meta name="gtd-from-cache" content="1"></head>');
-  return new Response(marked, { status: 200, headers: { "content-type": "text/html; charset=utf-8" } });
-}
-
-async function offlinePage(request) {
-  const url = new URL(request.url);
   const cache = await caches.open(PAGES);
-  // Exact URL first (filters included), then the same page without its query string.
-  const opts = { ignoreVary: true };
-  const cached = (await cache.match(request, opts)) || (await cache.match(url.origin + url.pathname, opts));
-  return cached ? markCached(cached) : caches.match(OFFLINE_URL);
+  await Promise.all(
+    SHELLS.map(async (shell) => {
+      if (await cache.match(shell, { ignoreVary: true })) return;
+      await storeShell(shell, await fetch(shell, { credentials: "same-origin" }));
+    }).map((stored) => stored.catch(() => {})),
+  );
 }
 
 self.addEventListener("install", (event) => {
@@ -85,7 +66,6 @@ self.addEventListener("install", (event) => {
 
 self.addEventListener("message", (event) => {
   if (event.data === "warm") event.waitUntil(warmPages());
-  if (event.data === "clear-pages") event.waitUntil(caches.delete(PAGES));
 });
 
 self.addEventListener("activate", (event) => {
@@ -101,30 +81,18 @@ self.addEventListener("fetch", (event) => {
   const url = new URL(request.url);
   if (request.method !== "GET" || url.origin !== self.location.origin) return;
 
-  // Pages: network first, keeping a copy of app pages; with no network, the last copy or the offline screen.
+  // Pages: a screen's shell from the cache, refreshed for next time. Others need the network.
   if (request.mode === "navigate") {
-    if (SHELLS.includes(url.pathname)) {
-      const fresh = fetch(request).then(async (response) => {
-        await storePage(request, response.clone()).catch(() => {});
-        return response;
-      });
-      event.waitUntil(fresh.catch(() => {}));
-      event.respondWith(
-        caches.open(PAGES)
-          .then((cache) => cache.match(url.pathname, { ignoreVary: true }))
-          .then((shell) => shell || fresh)
-          .catch(() => caches.match(OFFLINE_URL)),
-      );
-      return;
-    }
-    const cacheable = isCacheable(url.pathname);
+    const shell = shellOf(url.pathname);
+    const fresh = fetch(request).then(async (response) => {
+      if (shell) await storeShell(shell, response.clone()).catch(() => {});
+      return response;
+    });
+    event.waitUntil(fresh.catch(() => {}));
     event.respondWith(
-      fetch(request)
-        .then((response) => {
-          if (cacheable) event.waitUntil(storePage(request, response.clone()));
-          return response;
-        })
-        .catch(() => (cacheable ? offlinePage(request) : caches.match(OFFLINE_URL))),
+      (shell ? caches.open(PAGES).then((cache) => cache.match(shell, { ignoreVary: true })) : Promise.resolve())
+        .then((cached) => cached || fresh)
+        .catch(() => caches.match(OFFLINE_URL)),
     );
     return;
   }

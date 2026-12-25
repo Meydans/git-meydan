@@ -3,7 +3,7 @@
 import { useState } from "react";
 import { Check } from "lucide-react";
 import { LinkedText } from "@/components/linked-text";
-import { setProjectOutcome } from "@/app/actions";
+import { editProject } from "@/lib/local/edits";
 
 // "Keep" changes nothing. In the phone carousel (one task per card) it moves on to the next card.
 export function KeepButton() {
@@ -47,8 +47,14 @@ export function OutcomeCheck({ projectId, outcome }: { projectId: string; outcom
       {state === "ask" ? (
         <p className="outcome">{outcome && <LinkedText text={outcome} />}</p>
       ) : (
-        <form action={async (fd) => { await setProjectOutcome(fd); setState("ok"); }} className="outcome-form">
-          <input type="hidden" name="id" value={projectId} />
+        <form
+          className="outcome-form"
+          onSubmit={(e) => {
+            e.preventDefault();
+            editProject(projectId, { outcome: String(new FormData(e.currentTarget).get("outcome")).trim() || null });
+            setState("ok");
+          }}
+        >
           <textarea name="outcome" rows={2} defaultValue={outcome ?? ""} placeholder="איך ייראה 'בוצע'?" autoFocus />
           <button className="primary">שמירה</button>
         </form>
