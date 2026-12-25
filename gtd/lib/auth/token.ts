@@ -5,6 +5,8 @@ import { isAllowed } from "./allowlist";
 export const SESSION_COOKIE = "gtd_session";
 export const OAUTH_COOKIE = "gtd_oauth";
 export const SESSION_SECONDS = 7 * 24 * 60 * 60;
+// The Android app: its widget and reminder need a session while it stays closed for weeks.
+export const APP_SESSION_SECONDS = 90 * 24 * 60 * 60;
 export const OAUTH_SECONDS = 10 * 60;
 const APP_CODE_SECONDS = 2 * 60;
 
@@ -36,7 +38,7 @@ async function verify(kind: Kind, token: string | undefined) {
   }
 }
 
-export const signSession = (email: string) => sign("session", { email }, SESSION_SECONDS);
+export const signSession = (email: string, seconds = SESSION_SECONDS) => sign("session", { email }, seconds);
 
 // Returns the email only while it is still on the allowlist, so removing an address revokes its sessions.
 export async function verifySessionToken(token: string | undefined): Promise<string | null> {

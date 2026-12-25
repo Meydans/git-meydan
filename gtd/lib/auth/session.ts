@@ -12,10 +12,10 @@ const cookieOptions = {
   path: "/",
 };
 
-export async function createSession(email: string) {
-  (await cookies()).set(SESSION_COOKIE, await signSession(email), {
+export async function createSession(email: string, seconds = SESSION_SECONDS) {
+  (await cookies()).set(SESSION_COOKIE, await signSession(email, seconds), {
     ...cookieOptions,
-    maxAge: SESSION_SECONDS,
+    maxAge: seconds,
   });
 }
 
