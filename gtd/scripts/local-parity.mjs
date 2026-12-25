@@ -8,6 +8,7 @@ import { existsSync } from "node:fs";
 import { registerHooks } from "node:module";
 import { dirname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { isDeepStrictEqual } from "node:util";
 
 const root = join(import.meta.dirname, "..");
 // Resolves "@/x" and extensionless imports the way the app's bundler does.
@@ -25,8 +26,8 @@ if (!["localhost", "127.0.0.1"].includes(url.hostname)) throw new Error("local d
 const { db } = await import("@/db/index.ts");
 const { sql } = await import("drizzle-orm");
 const queries = await import("@/lib/queries.ts");
-const { sync } = await import("@/lib/sync.ts");
-const { reviewCount } = await import("@/lib/review.ts");
+const { sync, syncRequest } = await import("@/lib/sync.ts");
+const { reviewQueue } = await import("@/lib/review.ts");
 const { projectFocus } = await import("@/lib/next-action.ts");
 const { withChanges } = await import("@/lib/local/model.ts");
 const lists = await import("@/lib/local/lists.ts");
@@ -47,15 +48,19 @@ const ids = (rows) => rows.map((t) => t.id);
 let checks = 0;
 const same = (actual, expected, what) => {
   checks++;
-  assert.deepEqual(actual, expected, `${what} (seed ${seed})`);
+  if (isDeepStrictEqual(actual, expected)) return;
+  // Name only what differs: the full data is too long to read.
+  const keys = [...new Set([...Object.keys(actual), ...Object.keys(expected)])].filter((k) => !isDeepStrictEqual(actual[k], expected[k]));
+  for (const k of keys.slice(0, 5)) console.error("device:", actual[k], "server:", expected[k]);
+  throw new Error(`${what} (seed ${seed}): ${keys.length} differ`);
 };
 
 for (let round = 0; round < 12; round++) {
   await db.execute(sql`truncate tasks, projects, sync_changes`);
   // Distinct times, so orders by time have one right answer.
-  let clock = Date.now() - 3 * 864e5;
+  let clock = Math.floor(Date.now() / 1000) * 1000 + 400 - 3 * 864e5;
   const at = () => new Date((clock += 1000)).toISOString();
-  const send = (since, changes) => sync({ since, now: new Date().toISOString(), changes });
+  const send = (since, changes) => sync(syncRequest.parse({ since, now: new Date().toISOString(), changes: json(changes) }));
 
   const projects = Array.from({ length: 5 }, (_, i) => ({ entity: "project", op: "create", id: randomUUID(), at: at(), fields: {
     name: `p${i}`, status: pick(["active", "active", "someday", "done", "dropped"]), sequential: random() < 0.5, reviewCadenceDays: pick([1, 7, 30]),
@@ -78,13 +83,21 @@ for (let round = 0; round < 12; round++) {
 
   // The same edits, made on the device and sent to the server.
   const all = [...top, ...subs].map((t) => t.id);
-  const edits = Array.from({ length: 40 }, () => {
+  const edits = Array.from({ length: 80 }, () => {
     const id = pick(all);
     const roll = random();
+    if (roll > 0.8) {
+      const project = pick(projects).id;
+      if (roll > 0.98) return { entity: "project", op: "delete", id: project, at: at() };
+      if (roll > 0.95) return { entity: "project", op: "create", id: randomUUID(), at: at(), fields: { name: "new project" } };
+      return { entity: "project", op: "update", id: project, at: at(), fields: pick([{ status: pick(["active", "someday", "dropped"]) }, { sequential: random() < 0.5 }, { outcome: "z" }, { reviewCadenceDays: 3 }, { lastReviewedAt: new Date().toISOString(), stallAcknowledged: random() < 0.5 }]) };
+    }
     if (roll < 0.08) return { entity: "task", op: "delete", id, at: at() };
     if (roll < 0.2) return { entity: "task", op: "create", id: randomUUID(), at: at(), fields: { title: "new", status: pick(statuses), projectId: pick(projects).id } };
     return { entity: "task", op: "update", id, at: at(), fields: pick([
       { status: pick(statuses) }, { status: "done" }, { status: "next" }, { context: pick(contexts) }, { notes: "x" }, { projectId: maybe(0.8, () => pick(projects).id) }, { sequential: random() < 0.5 },
+      // Some of these break a rule (dates, nesting): both sides must refuse them.
+      { parentId: pick([...all, null, null]) }, { parentId: pick(all) }, dates(), { startDate: addDays(today, 3) }, { dueDate: addDays(today, -1) },
     ]) };
   });
   const device = withChanges(base, edits);
@@ -92,8 +105,12 @@ for (let round = 0; round < 12; round++) {
   const server = load(await send(null, []));
 
   // createdAt of new rows and positions are the server's to set; updatedAt is its own clock.
-  const comparable = (data) => Object.fromEntries([...data.tasks].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, t]) => [id, { ...t, position: null, updatedAt: null }]));
+  // Change times shift by the request's few milliseconds (clock correction), hence whole seconds.
+  const second = (time) => time && time.slice(0, 19);
+  const comparable = (data) => Object.fromEntries([...data.tasks].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, t]) => [id, { ...t, position: null, updatedAt: null, createdAt: second(t.createdAt), completedAt: second(t.completedAt) }]));
   same(comparable(device), comparable(server), "rows after the same edits");
+  const comparableProjects = (data) => Object.fromEntries([...data.projects].sort(([a], [b]) => (a < b ? -1 : 1)).map(([id, p]) => [id, { ...p, updatedAt: null, createdAt: null }]));
+  same(comparableProjects(device), comparableProjects(server), "projects after the same edits");
 
   const ix = lists.indexOf(server);
   const filters = [{}, { context: "@out" }, { context: "none" }, { q: "ALPHA" }, { q: "%" }, { q: "a_b" }, { projectId: projects[0].id }, { projectId: projects[1].id, context: "@quick" }];
@@ -106,8 +123,8 @@ for (let round = 0; round < 12; round++) {
   const numbers = lists.shellNumbers(server);
   const { counts, overdue } = await queries.listCounts(today);
   same([numbers.counts, numbers.overdue], [counts, overdue], "counts");
-  same(numbers.done, await queries.completionWeek(today), "completion week");
-  same(numbers.reviewDue, await reviewCount(), "review count");
+  same(ids(lists.projectStates(server).filter((p) => p.needsReview)).sort(), ids(await reviewQueue()).sort(), "review queue");
+  same(numbers.reviewDue, (await reviewQueue()).length, "review count");
   const rows = [...server.projects.values()];
   const focus = await projectFocus(rows);
   for (const p of rows) same(lists.projectCleared(server, p.id), !focus.get(p.id).nextAction, "project cleared");

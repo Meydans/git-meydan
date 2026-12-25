@@ -164,17 +164,135 @@ await check("captures left in the old queue are adopted", async () => {
   await card("מהתור הישן").waitFor();
   await until(async () => (await status(id)) === "inbox", "old capture synced");
 });
-await check("other screens still work: complete in a project, and the list follows", async () => {
-  const id = await add({ title: "משימה בפרויקט", project_id: house.id });
-  await page.goto(`${BASE}/projects/${house.id}`);
-  await page.locator("main .capture input[name=title]").fill("נוספה בפרויקט");
-  await page.locator("main .capture button.primary").click();
-  await page.getByText("נוספה בפרויקט").first().waitFor();
-  await page.locator(`form:has(input[value="${id}"]) button`).first().click();
-  await until(async () => (await status(id)) === "done", "completed from the project");
-  await tab("/next");
-  await card("נוספה בפרויקט").waitFor();
-  assert.equal(await card("משימה בפרויקט").count(), 0);
+
+const ptask = (title) => page.locator(".ptask", { has: page.locator(".ptask-title", { hasText: title }) });
+const row = async (title) => (await sql`select * from tasks where title = ${title}`)[0];
+const project = async (name) => (await sql`select * from projects where name = ${name}`)[0];
+
+const fresh = await add({ title: "משימה שנוצרה עכשיו", notes: "https://docs.google.com/document/d/abc/edit" });
+await check("a link to a task this device hasn't seen yet opens it", async () => {
+  await page.goto(`${BASE}/tasks/${fresh}`);
+  await page.locator(".title-input").waitFor();
+  assert.equal(await page.locator(".title-input").inputValue(), "משימה שנוצרה עכשיו");
+  assert.equal(await page.locator(".notes-links a").count(), 1);
+});
+await check("a link to a deleted task says so", async () => {
+  await page.goto(`${BASE}/tasks/${randomUUID()}`);
+  await page.getByText("המשימה לא נמצאה").waitFor();
+  await page.locator(".empty-state .button").click();
+  await card("מהתור הישן").waitFor();
+});
+
+await context.setOffline(true);
+await check("offline: cold start on a task that was never opened", async () => {
+  await page.close();
+  page = await context.newPage();
+  watch(page);
+  page.on("dialog", (d) => d.accept());
+  await page.goto(`${BASE}/tasks/${fresh}?from=%2Fnext`);
+  await page.locator(".title-input").waitFor();
+  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth), true, "no sideways scroll");
+  await shot("task");
+});
+await check("offline: dates in the wrong order are refused next to the form", async () => {
+  await page.locator("input[name=startDate]").evaluate((el) => el.closest("form").setAttribute("novalidate", ""));
+  await page.locator("input[name=startDate]").fill("2030-02-02");
+  await page.locator("input[name=dueDate]").fill("2030-01-01");
+  await page.locator(".detail-actions .primary").click();
+  await page.locator(".form-error").waitFor();
+  await page.locator("input[name=startDate]").fill("");
+});
+await check("offline: edit a task and return to the list", async () => {
+  await page.locator(".title-input").fill("כותרת חדשה");
+  await page.locator(".chip-radio.ctx-home").click();
+  await page.locator(".detail-actions .primary").click();
+  await card("כותרת חדשה").locator(".ctx-home").first().waitFor();
+  assert.match(page.url(), /\/next$/);
+});
+await check("offline: add subtasks, reorder them and put them in sequence", async () => {
+  await card("כותרת חדשה").locator(".card-title").click();
+  for (const title of ["צעד א", "צעד ב"]) {
+    await page.locator(".subtask-add input").fill(title);
+    await page.locator(".subtask-add button").click();
+    await page.locator(".subtask", { hasText: title }).waitFor();
+  }
+  await page.locator(".subtask", { hasText: "צעד ב" }).getByLabel("הזזה למעלה").click();
+  await until(async () => /צעד ב/.test(await page.locator(".subtask").first().textContent()), "reordered");
+  await page.locator(".sequence-toggle button").click();
+  await page.locator(".subtask.is-blocked", { hasText: "צעד א" }).waitFor();
+});
+await check("offline: create a project, add a task and complete it", async () => {
+  await tab("/projects");
+  await page.locator(".new-project summary").click();
+  await page.locator(".new-project input[name=name]").fill("פרויקט במטוס");
+  await page.locator(".new-project .stack .primary").click();
+  await page.locator(".project-hero h1", { hasText: "פרויקט במטוס" }).waitFor();
+  await page.locator(".stalled-box").waitFor();
+  await capture("פעולה ראשונה");
+  await capture("פעולה שנייה");
+  await ptask("פעולה ראשונה").locator(".now-tag").waitFor();
+  await shot("project");
+  await ptask("פעולה ראשונה").locator(".checkbox").click();
+  await ptask("פעולה שנייה").locator(".now-tag").waitFor();
+});
+await check("offline: edit the project", async () => {
+  await page.locator(".project-mobile-bar summary").click();
+  await page.locator(".menu-item", { hasText: "עריכה" }).click();
+  await page.locator("#edit-project textarea").fill("תוצאה טובה");
+  await page.locator("#edit-project .stack .primary").click();
+  await page.locator(".hero-outcome", { hasText: "תוצאה טובה" }).waitFor();
+});
+await check("offline: the weekly review sorts the inbox and marks projects reviewed", async () => {
+  await tab("/review");
+  await page.locator(".step-mobile", { hasText: "ריקון תיבת איסוף" }).waitFor();
+  assert.equal(await page.locator(".tab-bar").count(), 0);
+  await page.locator(".triage-item", { hasText: "מהתור הישן" }).locator(".triage-someday").click();
+  await page.locator(".triage-item", { hasText: "מהתור הישן" }).waitFor({ state: "detached" });
+  await page.evaluate(() => window.history.pushState(null, "", "/review?step=projects"));
+  await page.locator(".review-project-head").waitFor();
+  await shot("review");
+  for (let n = await page.locator(".review-footer .primary").count(); n; n = await page.getByText("סמן כנסקר והמשך").count()) await page.getByText("סמן כנסקר והמשך").click();
+  await page.locator(".review-exit").click();
+  await page.locator(".project-card", { hasText: "פרויקט במטוס" }).locator(".review-badge", { hasText: "נסקר היום" }).waitFor({ state: "attached" }); // phones show only overdue badges
+  assert.equal(await page.locator(".tab-badge").count(), 0);
+  await shot("projects");
+});
+await check("offline: back and forward walk through the screens", async () => {
+  await page.locator(".project-card", { hasText: "פרויקט במטוס" }).locator(".card-link").click();
+  await page.locator(".project-hero h1", { hasText: "פרויקט במטוס" }).waitFor();
+  await page.goBack();
+  await page.locator(".project-grid").waitFor();
+  await page.goForward();
+  await page.locator(".project-hero h1", { hasText: "פרויקט במטוס" }).waitFor();
+});
+await check("offline: delete a task", async () => {
+  await ptask("פעולה שנייה").locator(".ptask-title").click();
+  await page.locator(".danger").click();
+  await page.locator(".project-hero h1").waitFor();
+  assert.equal(await ptask("פעולה שנייה").count(), 0);
+});
+
+// Meanwhile someone edits another field of the same task.
+await sql`update tasks set notes = 'הערה ממקום אחר' where id = ${fresh}`;
+await context.setOffline(false);
+await check("back online: all of it reaches the server, next to edits made elsewhere", async () => {
+  await until(async () => (await project("פרויקט במטוס"))?.last_reviewed_at, "project synced");
+  await page.locator(".pending").waitFor({ state: "detached" });
+  const task = await row("כותרת חדשה");
+  assert.deepEqual([task.id, task.context, task.notes, task.sequential], [fresh, "@home", "הערה ממקום אחר", true]);
+  assert.ok((await row("צעד ב")).position < (await row("צעד א")).position, "order kept");
+  const p = await project("פרויקט במטוס");
+  assert.deepEqual([p.outcome, (await row("פעולה ראשונה")).status, (await row("פעולה ראשונה")).project_id, await row("פעולה שנייה")], ["תוצאה טובה", "done", p.id, undefined]);
+});
+await check("going to a server screen and back", async () => {
+  await tab("/projects");
+  await page.locator(".topbar button").click();
+  await page.locator('.sidebar a[href="/finance"]').click();
+  await page.waitForURL(/\/finance/);
+  await page.goBack();
+  await page.locator(".project-grid").waitFor();
+  await tab("/inbox");
+  await page.locator("main .capture").waitFor();
 });
 await check("an ended session leads to sign-in and removes the data, but keeps unsent changes", async () => {
   await context.setOffline(true);
@@ -193,7 +311,7 @@ await check("an ended session leads to sign-in and removes the data, but keeps u
   }));
   assert.deepEqual(await left(), [0, 1]);
   await signIn();
-  await page.goto(`${BASE}/next`);
+  await page.goto(`${BASE}/inbox`);
   await card("לפני שנותקתי").waitFor();
   await until(async () => (await sql`select 1 from tasks where title = 'לפני שנותקתי'`).length === 1, "sent after signing in");
 });

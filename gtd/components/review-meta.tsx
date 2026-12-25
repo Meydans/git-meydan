@@ -1,6 +1,6 @@
-import { AlertTriangle, CalendarClock, History } from "lucide-react";
-import { setReviewCadence } from "@/app/actions";
-import type { ProjectHealth } from "@/lib/review";
+import { CalendarClock, History } from "lucide-react";
+import { editProject } from "@/lib/local/edits";
+import type { ProjectState } from "@/lib/local/lists";
 
 const CADENCES = [1, 3, 7, 14, 30, 60, 90];
 
@@ -14,7 +14,7 @@ export function reviewedLabel(days: number | null) {
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 // The short review state on a project card: never reviewed, due, or when the next review comes.
-export function reviewBadge(project: ProjectHealth, now = new Date()) {
+export function reviewBadge(project: ProjectState, now = new Date()) {
   if (project.status !== "active") return null;
   if (project.daysSinceReview === null) return { text: "טרם נסקר", due: true };
   if (project.isDueForReview) return { text: `לסקירה · ${reviewedLabel(project.daysSinceReview)}`, due: true };
@@ -22,35 +22,46 @@ export function reviewBadge(project: ProjectHealth, now = new Date()) {
   return { text: `${reviewedLabel(project.daysSinceReview)} · הבא ${days === 1 ? "מחר" : `בעוד ${days} ימים`}`, due: false };
 }
 
-export function StalledWarning() {
+// How often to review, editable in place.
+export function CadenceForm({ project, label, children }: { project: ProjectState; label: (days: number) => string; children: (select: React.ReactNode) => React.ReactNode }) {
+  const days = project.reviewCadenceDays;
+  const options = CADENCES.includes(days) ? CADENCES : [...CADENCES, days].sort((a, b) => a - b);
   return (
-    <p className="stalled-box">
-      <AlertTriangle size={16} /> תקוע: אין פעולה הבאה זמינה. הוסף פעולה, או שנה סטטוס.
-    </p>
+    <form
+      key={days}
+      className="cadence"
+      onSubmit={(e) => {
+        e.preventDefault();
+        editProject(project.id, { reviewCadenceDays: Number(new FormData(e.currentTarget).get("reviewCadenceDays")) });
+      }}
+    >
+      {children(
+        <select name="reviewCadenceDays" defaultValue={days} aria-label="תדירות סקירה">
+          {options.map((d) => (
+            <option key={d} value={d}>{label(d)}</option>
+          ))}
+        </select>,
+      )}
+    </form>
   );
 }
 
-// Days since the last review, and the cadence (editable in place).
-export function ReviewMeta({ project }: { project: ProjectHealth }) {
-  const options = CADENCES.includes(project.reviewCadenceDays) ? CADENCES : [...CADENCES, project.reviewCadenceDays].sort((a, b) => a - b);
+// Days since the last review, and the cadence.
+export function ReviewMeta({ project }: { project: ProjectState }) {
   return (
     <div className="review-meta">
       <span className={`chip${project.isDueForReview ? " due-overdue" : ""}`}>
         <History size={13} /> {reviewedLabel(project.daysSinceReview)}
       </span>
-      <form action={setReviewCadence} className="cadence">
-        <input type="hidden" name="id" value={project.id} />
-        <CalendarClock size={13} />
-        <label>
-          סקירה כל
-          <select name="reviewCadenceDays" defaultValue={project.reviewCadenceDays} aria-label="תדירות סקירה">
-            {options.map((d) => (
-              <option key={d} value={d}>{d === 1 ? "יום" : `${d} ימים`}</option>
-            ))}
-          </select>
-        </label>
-        <button className="link-button">עדכון</button>
-      </form>
+      <CadenceForm project={project} label={(d) => (d === 1 ? "יום" : `${d} ימים`)}>
+        {(select) => (
+          <>
+            <CalendarClock size={13} />
+            <label>סקירה כל {select}</label>
+            <button className="link-button">עדכון</button>
+          </>
+        )}
+      </CadenceForm>
     </div>
   );
 }

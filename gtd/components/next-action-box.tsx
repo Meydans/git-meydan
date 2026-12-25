@@ -1,15 +1,15 @@
-import Link from "next/link";
+import { LocalLink } from "@/components/local-link";
 import { ChevronDown } from "lucide-react";
 import { contextIcons } from "@/components/icons";
-import type { Task } from "@/db/schema";
+import type { Focus } from "@/lib/focus";
+import type { LocalTask } from "@/lib/local/model";
 import { contextLabels } from "@/lib/labels";
 import { LinkedText } from "@/components/linked-text";
-import type { ProjectFocus } from "@/lib/next-action";
 
 // Folded, a few actions show; the rest appear when the box is opened.
 const FOLDED = 3;
 
-function ContextChip({ task }: { task: Task }) {
+function ContextChip({ task }: { task: LocalTask }) {
   if (!task.context) return null;
   const Icon = contextIcons[task.context];
   return (
@@ -22,7 +22,7 @@ function ContextChip({ task }: { task: Task }) {
 
 // A project card's "next action": one line per action, cut with an ellipsis. Tapping the box
 // opens it to show the full titles, their notes, and a link to each task.
-export function NextActionBox({ focus, from }: { focus: ProjectFocus; from: string }) {
+export function NextActionBox({ focus, from }: { focus: Focus<LocalTask>; from: string }) {
   const { actions, parent } = focus;
   const extra = actions.length - FOLDED;
   return (
@@ -48,9 +48,9 @@ export function NextActionBox({ focus, from }: { focus: ProjectFocus; from: stri
         {actions.map((t) => (
           <div key={t.id} className="inset-detail">
             {t.notes && <p className="inset-notes"><LinkedText text={t.notes} /></p>}
-            <Link href={`/tasks/${t.id}?from=${encodeURIComponent(from)}`} className="inset-link">
+            <LocalLink href={`/tasks/${t.id}?from=${encodeURIComponent(from)}`} className="inset-link">
               {actions.length > 1 ? `לפתוח את "${t.title}"` : "לפתוח את המשימה"} ←
-            </Link>
+            </LocalLink>
           </div>
         ))}
       </div>

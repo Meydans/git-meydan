@@ -5,7 +5,7 @@ import { todayInIsrael } from "./labels";
 import type { ListKey } from "./lists";
 import { listCounts, listTasks, projectsWithCounts, projectTasksOrdered, subtasksOf, type TaskFilters } from "./queries";
 import { projectHealth } from "./review";
-import { blockedIds, isOpenStatus } from "./sequence";
+import { blockedIds, blockerOf } from "./sequence";
 
 export class NotFound extends Error {}
 export class InvalidRequest extends Error {}
@@ -34,8 +34,7 @@ export async function blockingTask(task: Task): Promise<Task | undefined> {
     sequential = project?.sequential ?? false;
     if (sequential) siblings = (await projectTasksOrdered(task.projectId)).filter((t) => !t.parentId);
   }
-  if (!blockedIds(siblings, sequential).has(task.id)) return undefined;
-  return siblings.find((s) => isOpenStatus(s.status) && s.position < task.position);
+  return blockerOf(task, siblings, sequential);
 }
 
 // All open tasks (every status but done), grouped by list, for when no list is given.

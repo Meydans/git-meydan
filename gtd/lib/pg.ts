@@ -27,17 +27,3 @@ export function taskRuleMessage(error: unknown) {
       return null;
   }
 }
-
-// A short code for the same errors, for passing back to a form in the URL (?rule=...).
-export function taskRuleCode(error: unknown): "dates" | "self" | "nested" | "has-subtasks" | null {
-  switch (pgErrorCode(error)) {
-    case PG_CHECK:
-      return (error as { cause?: { constraint_name?: string } }).cause?.constraint_name === "tasks_not_own_parent" ? "self" : "dates";
-    case PG_NESTED_SUBTASK:
-      return "nested";
-    case PG_PARENT_HAS_SUBTASKS:
-      return "has-subtasks";
-    default:
-      return null;
-  }
-}

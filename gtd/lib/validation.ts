@@ -31,8 +31,6 @@ export const projectCreate = z.strictObject({
   reviewCadenceDays: z.number().int().min(1).max(365).optional(),
 });
 
-export const projectStatusValue = z.enum(projectStatus.enumValues);
-export const reviewCadence = z.coerce.number().int().min(1).max(365);
 
 export const projectUpdate = projectCreate.partial();
 
@@ -41,6 +39,3 @@ export const projectFilters = z.object({
 });
 
 export const idParam = z.uuid();
-
-export const taskStatusValue = z.enum(taskStatus.enumValues);
-export const taskContextValue = z.enum(taskContext.enumValues);

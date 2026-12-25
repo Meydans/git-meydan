@@ -21,6 +21,7 @@ const publicFiles = new Set([
   "layout.tsx", // root layout: markup only
   "login/page.tsx", // the sign-in page
   "error.tsx",
+  "actions.ts", // sign-out only
   "offline/page.tsx", // static offline notice
   "manifest.ts",
   "sw.js/route.ts", // service worker script: no user data

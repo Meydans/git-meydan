@@ -36,6 +36,12 @@ export function blockedIds(siblings: Pick<Task, "id" | "status" | "position">[],
   return blocked;
 }
 
+// The earlier open sibling a blocked task is waiting for, if it is blocked.
+export function blockerOf<T extends Pick<Task, "id" | "status" | "position">>(task: T, siblings: T[], sequential: boolean) {
+  if (!blockedIds(siblings, sequential).has(task.id)) return undefined;
+  return [...siblings].sort((a, b) => a.position - b.position).find((s) => isOpenStatus(s.status) && s.position < task.position);
+}
+
 // The subtasks of a listed task that can be done now: in the same list, not deferred, and not
 // waiting their turn in a sequential parent. These show open on the parent's card, and a
 // context filter matches them on their own.

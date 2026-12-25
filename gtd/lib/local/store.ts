@@ -13,6 +13,9 @@ export type Local = {
   data: Data;
   // False until the first full copy has arrived: there is nothing to show yet.
   ready: boolean;
+  // Whether the server was asked since the app opened (or can't be): an item missing until then
+  // may still arrive.
+  checked: boolean;
   queued: Change[];
   sync: Sync;
 };
@@ -24,20 +27,18 @@ const RETRY_MS = 30_000;
 // How often to look for changes made elsewhere while the app stays open.
 const POLL_MS = 5 * 60_000;
 
-const nothing: Local = { data: emptyData(), ready: false, queued: [], sync: "idle" };
+const nothing: Local = { data: emptyData(), ready: false, checked: false, queued: [], sync: "idle" };
 let local = nothing;
 let base = emptyData();
 let cursor: string | null = null;
 let queue: Queued[] = [];
 
 const listeners = new Set<() => void>();
-// Changes that reached the server, for screens the server still draws.
-const sentListeners = new Set<() => void>();
 const tabs = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("gtd-local");
 
 function publish(sync: Sync = local.sync, dataChanged = true) {
   const queued = queue.map((q) => q.change);
-  local = { data: dataChanged ? withChanges(base, queued) : local.data, ready: cursor !== null, queued, sync };
+  local = { data: dataChanged ? withChanges(base, queued) : local.data, ready: cursor !== null, checked: lastSync > 0 || sync === "offline" || sync === "error", queued, sync };
   listeners.forEach((listener) => listener());
 }
 
@@ -192,7 +193,6 @@ async function exchange(batch: Queued[]): Promise<"ok" | "invalid" | "signed-out
   if (news) tabs?.postMessage("changed");
   const refused = body.results.filter((r) => r.result === "rejected").length;
   if (refused) onRefused(refused);
-  if (batch.length) sentListeners.forEach((listener) => listener());
   return "ok";
 }
 
@@ -295,11 +295,6 @@ export async function clear() {
   queue = [];
   publish("idle");
   await write((stores) => Object.values(stores).forEach((store) => store.clear())).catch(() => {});
-}
-
-export function onSent(listener: () => void) {
-  sentListeners.add(listener);
-  return () => void sentListeners.delete(listener);
 }
 
 const subscribe = (listener: () => void) => {

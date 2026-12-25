@@ -1,20 +1,18 @@
 "use client";
 
-import { usePathname, useRouter } from "next/navigation";
+import { usePathname } from "next/navigation";
 import { useEffect } from "react";
 import { CloudOff, RefreshCw } from "lucide-react";
 import { toast } from "@/components/celebrate";
-import { clearOfflinePages } from "@/components/offline-status";
-import { isList } from "@/lib/lists";
-import { onSent, start, sync, useLocal } from "@/lib/local/store";
+import { clearOfflinePages, keepPages } from "@/components/pwa";
+import { endRecoveredStalls } from "@/lib/local/edits";
+import { isLocalPath } from "@/lib/local/routes";
+import { start, sync, useLocal } from "@/lib/local/store";
 
 // Keeps the device's copy in sync, and says so when something is still waiting to be sent.
-// stamp: changes whenever the server redraws the layout, so its own edits reach the copy too.
-export function SyncStatus({ stamp }: { stamp?: string }) {
-  const router = useRouter();
-  const pathname = usePathname();
-  const onList = isList(pathname.slice(1));
-  const { queued, sync: state } = useLocal();
+export function SyncStatus() {
+  const onScreen = isLocalPath(usePathname());
+  const { data, ready, queued, sync: state } = useLocal();
 
   useEffect(() => {
     start({
@@ -30,17 +28,18 @@ export function SyncStatus({ stamp }: { stamp?: string }) {
   }, []);
 
   useEffect(() => {
-    if (stamp) void sync();
-  }, [stamp]);
+    if (onScreen) keepPages();
+  }, [onScreen]);
 
-  // Lists redraw from the copy; a screen the server draws has to ask again.
-  useEffect(() => (onList || !stamp ? undefined : onSent(() => router.refresh())), [onList, stamp, router]);
+  useEffect(() => {
+    if (ready) endRecoveredStalls();
+  }, [data, ready]);
 
   if (state !== "offline" && !(state === "error" && queued.length > 0)) return null;
-  // Off the lists, a cached page has its own notice; this one is only about what's waiting.
-  if (!onList && queued.length === 0) return null;
+  // The offline screen says so itself; there it's only about what's waiting.
+  if (!onScreen && queued.length === 0) return null;
 
-  const added = queued.filter((c) => c.op === "create");
+  const added = queued.filter((c) => c.entity === "task" && c.op === "create");
   return (
     <section className="pending" role="status">
       <div className="pending-head">
@@ -56,7 +55,7 @@ export function SyncStatus({ stamp }: { stamp?: string }) {
         )}
       </div>
       <p className="pending-note">אפשר להמשיך לעבוד. הכול נשמר במכשיר ויסתנכרן לבד כשהחיבור יחזור.</p>
-      {!onList && added.length > 0 && <ul>{added.map((c) => <li key={c.id}>{c.fields.title}</li>)}</ul>}
+      {!onScreen && added.length > 0 && <ul>{added.map((c) => <li key={c.id}>{c.fields.title}</li>)}</ul>}
     </section>
   );
 }

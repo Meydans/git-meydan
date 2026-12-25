@@ -1,10 +1,11 @@
 import type { Task } from "@/db/schema";
 import { focusOf } from "../focus.ts";
-import { healthOf } from "../health.ts";
+import { healthOf, type Health } from "../health.ts";
 import { addDays, todayInIsrael } from "../labels.ts";
 import type { ListKey } from "../lists.ts";
-import { blockedIds, readySubtasks } from "../sequence.ts";
-import type { Data, LocalTask } from "./model.ts";
+import { blockedIds, blockerOf, readySubtasks } from "../sequence.ts";
+import { CALENDAR_DAYS } from "../weekly-review.ts";
+import type { Data, LocalProject, LocalTask } from "./model.ts";
 
 // The lists, their counts and the sidebar numbers, worked out from the device's copy.
 // Same rules as the SQL in lib/queries.ts, which the REST API and MCP use.
@@ -91,8 +92,40 @@ export function listScreen(ix: Index, list: ListKey, filters: Filters) {
 export function projectCleared(data: Data, projectId: string | null) {
   const project = projectId ? data.projects.get(projectId) : undefined;
   if (!project) return false;
+  return !focusOfProject(indexOf(data), project).nextAction;
+}
+
+// Every task of a project (top-level and subtasks), in manual order.
+export const tasksOf = (ix: Index, projectId: string) => ix.all.filter((t) => t.projectId === projectId).sort(byPosition);
+
+export function countByStatus(tasks: LocalTask[]) {
+  const counts: Partial<Record<LocalTask["status"], number>> = {};
+  for (const t of tasks) counts[t.status] = (counts[t.status] ?? 0) + 1;
+  return counts;
+}
+
+// The earlier task this one is waiting for, in a sequential parent or project.
+export function blockingTask(data: Data, task: LocalTask) {
   const ix = indexOf(data);
-  return !focusOf(project, ix.all.filter((t) => t.projectId === project.id && t.status !== "done").sort(byPosition), ix.today).nextAction;
+  if (task.parentId) return blockerOf(task, childrenOf(ix, task.parentId), data.tasks.get(task.parentId)?.sequential ?? false);
+  return task.projectId ? blockerOf(task, ix.top.get(task.projectId) ?? [], data.projects.get(task.projectId)?.sequential ?? false) : undefined;
+}
+
+export type ProjectState = LocalProject & Health;
+
+// Every project with its review state, by name.
+export function projectStates(data: Data): ProjectState[] {
+  const ix = indexOf(data);
+  const actionable = new Set(ix.all.filter((t) => t.status === "next" && ix.available(t) && !ix.blocked.has(t.id)).map((t) => t.projectId));
+  return [...data.projects.values()].sort((a, b) => a.name.localeCompare(b.name, "he")).map((p) => healthOf(p, actionable.has(p.id)));
+}
+
+export const focusOfProject = (ix: Index, project: LocalProject) => focusOf(project, tasksOf(ix, project.id).filter((t) => t.status !== "done"), ix.today);
+
+// Open tasks due by the end of the weekly review's look-ahead, overdue ones included.
+export function calendarAhead(ix: Index) {
+  const end = addDays(ix.today, CALENDAR_DAYS);
+  return listTasks(ix, "scheduled", {}).filter((t) => t.dueDate! <= end);
 }
 
 const israelDay = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Jerusalem" });
@@ -104,13 +137,12 @@ export function shellNumbers(data: Data) {
   ) as Record<ListKey, number>;
   counts.done = ix.all.filter((t) => t.status === "done" && !t.parentId).length;
   const perDay = group(ix.all, (t) => (t.completedAt ? israelDay.format(new Date(t.completedAt)) : null));
-  const actionable = new Set(ix.all.filter((t) => t.status === "next" && ix.available(t) && !ix.blocked.has(t.id)).map((t) => t.projectId));
-  const projects = [...data.projects.values()];
+  const projects = projectStates(data);
   return {
     counts,
     overdue: listTasks(ix, "scheduled", {}).filter((t) => t.dueDate! < ix.today).length,
     activeProjects: projects.filter((p) => p.status === "active").length,
-    reviewDue: projects.filter((p) => healthOf({ ...p, lastReviewedAt: p.lastReviewedAt ? new Date(p.lastReviewedAt) : null }, actionable.has(p.id)).needsReview).length,
+    reviewDue: projects.filter((p) => p.needsReview).length,
     done: {
       today: perDay.get(ix.today)?.length ?? 0,
       week: Array.from({ length: 7 }, (_, i) => perDay.has(addDays(ix.today, i - 6))),
