@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { boolean, check, date, doublePrecision, index, integer, pgEnum, pgTable, text, timestamp, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
+import { bigint, boolean, check, date, doublePrecision, index, integer, jsonb, pgEnum, pgTable, primaryKey, text, timestamp, uuid, type AnyPgColumn } from "drizzle-orm/pg-core";
 
 export const taskStatus = pgEnum("task_status", ["inbox", "next", "waiting", "someday", "done"]);
 export const taskContext = pgEnum("task_context", ["@focus", "@quick", "@out", "@home"]);
@@ -64,6 +64,25 @@ export const tasks = pgTable(
     index("tasks_parent_idx").on(t.parentId),
     index("tasks_project_position_idx").on(t.projectId, t.position),
   ],
+);
+
+export const syncEntity = pgEnum("sync_entity", ["task", "project"]);
+
+// What a device needs to sync (lib/sync.ts): one row per task or project, including deleted
+// ones. Written only by triggers (migration 0008), so every writer is tracked.
+export const syncChanges = pgTable(
+  "sync_changes",
+  {
+    entity: syncEntity("entity").notNull(),
+    id: uuid("id").notNull(),
+    // Transaction that last changed the row. Compared with a snapshot's xmin, it never skips a
+    // change that was still uncommitted during an earlier pull, as a plain sequence could.
+    xid: bigint("xid", { mode: "bigint" }).notNull(),
+    deleted: boolean("deleted").notNull().default(false),
+    // When each column last changed (column name -> time), so the latest edit wins per field.
+    fieldTimes: jsonb("field_times").$type<Record<string, string>>().notNull().default({}),
+  },
+  (s) => [primaryKey({ columns: [s.entity, s.id] }), index("sync_changes_xid_idx").on(s.xid)],
 );
 
 export type Project = typeof projects.$inferSelect;
