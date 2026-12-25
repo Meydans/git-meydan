@@ -255,6 +255,18 @@ curl -H "Authorization: Bearer $API_TOKEN" -H "Content-Type: application/json" \
 
 `scripts/api-smoke.sh <base-url> <token>` runs the full CRUD flow against any instance and deletes the rows it creates.
 
+### Device sync
+
+`POST /api/sync` lets a device keep its own copy of the tasks and projects (`lib/sync.ts`). It's the base for the local-first Android app; no screen uses it yet.
+
+- **Request:** `since` (the cursor from the last sync, or `null` for everything), `now` (the device's clock) and `changes`: up to 200 `create` / `update` / `delete` operations on a `task` or `project`, each with the time it was made (`at`). The device picks the ids.
+- **Response:** a result per change, the new `cursor`, the `tasks` and `projects` that changed, and what was `deleted`. When `reset` is true, the response replaces the local copy.
+- **Conflicts** are settled per field: the edit made last wins, even if it arrives first. `ignored` lists the fields that lost. A deletion always wins (`gone`), and a change that breaks a rule is `rejected` while the rest go on.
+- **Retries** are safe: re-sending the same changes does nothing.
+- **Tracking:** triggers (migration 0008) record every write from any source in `sync_changes`, deletions included. The cursor is a transaction snapshot, so a change that commits late is never skipped.
+
+`node scripts/sync-smoke.mjs <base-url> <token>` checks all of this and deletes its own rows.
+
 ## MCP (Claude)
 
 `/api/mcp` is a remote MCP server (Streamable HTTP, built on `mcp-handler`) exposing the GTD system to Claude.
