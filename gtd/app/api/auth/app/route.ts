@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { NextResponse } from "next/server";
 import { appUrl } from "../../../../lib/auth/google";
 import { createSession } from "../../../../lib/auth/session";
-import { verifyAppCode } from "../../../../lib/auth/token";
+import { APP_SESSION_SECONDS, verifyAppCode } from "../../../../lib/auth/token";
 import { safePath } from "../../../../lib/safe-path";
 
 // The last step of signing in to the Android app. Google sign-in runs in the phone's browser,
@@ -13,6 +13,6 @@ export async function GET(request: Request) {
   const code = await verifyAppCode(params.get("code") ?? undefined);
   const challenge = createHash("sha256").update(params.get("verifier") ?? "").digest("base64url");
   if (!code || code.challenge !== challenge) return NextResponse.redirect(`${appUrl()}/login?error=failed`);
-  await createSession(code.email);
+  await createSession(code.email, APP_SESSION_SECONDS);
   return NextResponse.redirect(`${appUrl()}${safePath(code.next)}`);
 }
