@@ -30,10 +30,13 @@ public class MainActivity extends BridgeActivity {
             .setLoggingEnabled(BuildConfig.DEBUG)
             .create();
         super.onCreate(state);
+        if (bridge == null) return;
+        // Until the first page is drawn, instead of white.
+        bridge.getWebView().setBackgroundColor(getColor(R.color.background));
         getOnBackPressedDispatcher().addCallback(this, new OnBackPressedCallback(true) {
             @Override
             public void handleOnBackPressed() {
-                if (bridge != null && bridge.getWebView().canGoBack()) bridge.getWebView().goBack();
+                if (bridge.getWebView().canGoBack()) bridge.getWebView().goBack();
                 else moveTaskToBack(true);
             }
         });

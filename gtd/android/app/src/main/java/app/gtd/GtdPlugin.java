@@ -3,6 +3,7 @@ package app.gtd;
 import android.Manifest;
 import android.net.Uri;
 import android.os.Build;
+import android.webkit.CookieManager;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
@@ -20,6 +21,8 @@ public class GtdPlugin extends Plugin {
     @PluginMethod
     public void update(PluginCall call) {
         Store.setSnapshot(getContext(), call.getString("snapshot"));
+        // The background refresh reads the session from here, also if the app is closed right away.
+        CookieManager.getInstance().flush();
         NextWidget.redraw(getContext());
         Reminder.schedule(getContext());
         boolean ask = Build.VERSION.SDK_INT >= 33 && getPermissionState("notifications") != PermissionState.GRANTED;
