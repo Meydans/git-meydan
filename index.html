@@ -412,6 +412,12 @@
         </div>
 
         <div>
+          <label for="editItemQuantity" class="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Quantity</label>
+          <input id="editItemQuantity" type="text" dir="auto" maxlength="40" autocomplete="off" placeholder="700 גרם, 2 גביעים..."
+            class="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 transition-all font-medium" />
+        </div>
+
+        <div>
           <label class="block text-xs font-bold text-slate-500 uppercase tracking-widest mb-2">Priority</label>
           <select id="editItemType"
             class="w-full px-4 py-3 rounded-xl bg-slate-800 border border-slate-700 focus:outline-none focus:ring-2 focus:ring-emerald-500/50 transition-all appearance-none cursor-pointer font-medium">
@@ -634,6 +640,7 @@
     // Edit Modal Elements
     const editModal = document.getElementById("editModal");
     const editItemName = document.getElementById("editItemName");
+    const editItemQuantity = document.getElementById("editItemQuantity");
     const editItemType = document.getElementById("editItemType");
     const editItemCategory = document.getElementById("editItemCategory");
     const saveEditBtn = document.getElementById("saveEditBtn");
@@ -1077,6 +1084,7 @@ Return ONLY the category name in plain text, nothing else.
         }
         kept.has = kept.has && item.has;
         if (item.type === "mandatory") kept.type = "mandatory";
+        if (!kept.quantity && item.quantity) kept.quantity = item.quantity;
         if (kept.category === "OTHER" && item.category && item.category !== "OTHER") kept.category = item.category;
       }
       return { items: [...byName.values()], removed: items.length - byName.size };
@@ -1087,8 +1095,8 @@ Return ONLY the category name in plain text, nothing else.
         const list = getCurrentList();
         const data = getCurrentData();
         setAppStatus(`Loading ${list.label} items...`);
-        // Fetch 4 columns: Item, Type, status, category
-        const sheetData = await sheetsFetch(`values/${list.sheetName}!A2:D`);
+        // Fetch 5 columns: Item, Type, status, category, quantity
+        const sheetData = await sheetsFetch(`values/${list.sheetName}!A2:E`);
         const rows = sheetData.values || [];
         const nextItems = [];
 
@@ -1098,13 +1106,15 @@ Return ONLY the category name in plain text, nothing else.
           const type = normalizeType(row[1]);
           const status = String(row[2] || "").trim().toLowerCase();
           const category = String(row[3] || "OTHER").trim().toUpperCase();
+          const quantity = String(row[4] ?? "").trim();
 
           nextItems.push({
             id: `item-${idx}-${Date.now()}`,
             name,
             type,
             has: status === "checked",
-            category
+            category,
+            quantity
           });
         });
 
@@ -1191,6 +1201,7 @@ Return ONLY the category name in plain text, nothing else.
                     </div>
                     <div class="flex flex-col">
                       <span class="text-sm font-semibold text-slate-200 group-hover:text-white transition-colors ${item.has ? 'line-through text-slate-500' : ''}">${escapeHtml(item.name)}</span>
+                      ${item.quantity ? `<span dir="auto" class="item-quantity self-start text-xs font-bold ${item.has ? 'text-slate-600' : 'text-emerald-400'}">${escapeHtml(item.quantity)}</span>` : ""}
                       ${item.type === "mandatory"
             ? '<span class="text-[9px] font-black text-amber-500/80 uppercase tracking-tighter">Essential ★</span>'
             : '<span class="text-[9px] font-medium text-slate-500 uppercase tracking-tighter">Optional</span>'}
@@ -1236,6 +1247,7 @@ Return ONLY the category name in plain text, nothing else.
           if (item) {
             currentEditId = id;
             editItemName.value = item.name;
+            editItemQuantity.value = item.quantity || "";
             editItemType.value = item.type;
             
             // Populate category dropdown based on current list's categories
@@ -1261,6 +1273,9 @@ Return ONLY the category name in plain text, nothing else.
       const item = data.items.find(i => i.id === currentEditId);
       if (item) {
         item.name = editItemName.value.trim();
+        const newQuantity = editItemQuantity.value.trim();
+        // Leave a missing quantity missing, so sync can take it from the sheet
+        if (newQuantity || item.quantity !== undefined) item.quantity = newQuantity;
         item.type = editItemType.value;
         item.category = editItemCategory.value;
         setSourceDirty(list, data, true);
@@ -1458,7 +1473,8 @@ Return ONLY the category name in plain text, nothing else.
           name,
           type,
           has: false,
-          category
+          category,
+          quantity: ""
         };
 
         data.items.push(newItem);
@@ -1530,19 +1546,32 @@ The "order" array MUST contain all categories provided.
         const data = getCurrentData();
         setAppStatus(`Syncing ${list.label}...`);
 
+        const existing = await sheetsFetch(`values/${list.sheetName}!A2:E`);
+        const existingRows = existing.values || [];
+
+        // Items cached before quantities existed have no quantity field. Keep
+        // the sheet's value for them instead of blanking it.
+        const sheetQuantities = new Map();
+        existingRows.forEach(row => {
+          const key = normalizeItemName(String(row[0] || ""));
+          const quantity = String(row[4] ?? "").trim();
+          if (key && quantity && !sheetQuantities.has(key)) sheetQuantities.set(key, quantity);
+        });
+
         const values = [];
         data.items.forEach(item => {
-          values.push([item.name, item.type, item.has ? "checked" : "", item.category]);
+          if (item.quantity === undefined) {
+            item.quantity = sheetQuantities.get(normalizeItemName(item.name)) || "";
+          }
+          values.push([item.name, item.type, item.has ? "checked" : "", item.category, item.quantity]);
         });
 
         // Blank out rows left over from a longer previous list, otherwise they
         // survive in the sheet and come back as ghost/duplicate items on load.
-        const existing = await sheetsFetch(`values/${list.sheetName}!A2:D`);
-        const existingRowCount = (existing.values || []).length;
-        while (values.length < existingRowCount) values.push(["", "", "", ""]);
+        while (values.length < existingRows.length) values.push(["", "", "", "", ""]);
 
         if (values.length > 0) {
-          await sheetsFetch(`values/${list.sheetName}!A2:D${values.length + 1}?valueInputOption=RAW`, {
+          await sheetsFetch(`values/${list.sheetName}!A2:E${values.length + 1}?valueInputOption=RAW`, {
             method: "PUT",
             body: JSON.stringify({ values })
           });
